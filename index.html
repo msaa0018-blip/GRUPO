@@ -1351,6 +1351,10 @@
     table.tabla-tarjetas:not(#_t1):not(#_t2) td.td-completa, table.tabla-tarjetas:not(#_t1):not(#_t2) td.td-botones { grid-column: 1 / -1; }
     table.tabla-tarjetas:not(#_t1):not(#_t2) td.td-vacia { display: none !important; }
     table.tabla-tarjetas:not(#_t1):not(#_t2) tr.tr-con-titulo > td::before { display: none !important; }
+    /* Pies de las tablas 1 y 1.1 de la SPM (Subtotal, Comisión, PMSYS /
+       PMSYSA): en celular sí llevan la etiqueta de su columna (TDD BBVA,
+       Efectivo, Total) para saber a qué corresponde cada importe. */
+    table.tabla-tarjetas:not(#_t1):not(#_t2) tr.tr-con-titulo.pie-con-etiquetas > td[data-label]:not(.td-completa)::before { display: block !important; }
     /* Lo que el sistema oculta (clase hidden) sigue oculto en las tarjetas. */
     table.tabla-tarjetas:not(#_t1):not(#_t2) .hidden { display: none !important; }
     table.tabla-tarjetas:not(#_t1):not(#_t2) td.td-botones { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; }
@@ -3574,6 +3578,14 @@
      Dpto, Director, Pagada, Finalizada), en lugar del título y el
      subtítulo largos, para que los 5 pasos quepan en una fila. */
   .oc-stepper-corto { display: none; }
+  /* SPM: última fila de las tablas 1 y 1.1 (PMSYS / PMSYSA) con los totales. */
+  @media (min-width: 769px) {
+    #tablaPMSYS tfoot tr.fila-total-seccion-spm td,
+    #tablaPMSYSAguinaldo tfoot tr.fila-total-seccion-spm td {
+      background: var(--gray-200);
+      border-top: 2px solid var(--gray-500);
+    }
+  }
   @media (max-width: 480px) {
     .oc-stepper-referencia { padding: 0 2px; }
     .oc-stepper-label { display: none; }
@@ -7730,14 +7742,28 @@
               </thead>
               <tbody id="cuerpoPMSYS"></tbody>
               <tfoot>
-                <tr>
-                  <td colspan="6" style="text-align:right;font-weight:bold;">Total calculado:</td>
-                  <td id="pmsysTotalCalculado" style="font-weight:bold;">$0.00</td>
+                <!-- Subtotal, comisión y, al final, la fila PMSYS con los
+                     totales de la sección (TDD BBVA, Efectivo + comisión y
+                     Total + comisión). -->
+                <tr class="pie-con-etiquetas">
+                  <td colspan="4" style="text-align:right;font-weight:bold;">Subtotal:</td>
+                  <td data-label="TDD BBVA" id="pmsysSubtotalTDD" style="font-weight:bold;">$0.00</td>
+                  <td data-label="Efectivo" id="pmsysSubtotalEfectivo" style="font-weight:bold;">$0.00</td>
+                  <td data-label="Total" id="pmsysTotalCalculado" style="font-weight:bold;">$0.00</td>
                   <td></td>
                 </tr>
-                <tr>
-                  <td colspan="6" style="text-align:right;font-weight:bold;">Comisión 6.383% (solo sobre efectivo):</td>
-                  <td id="pmsysComision" style="font-weight:bold;">$0.00</td>
+                <tr class="pie-con-etiquetas">
+                  <td colspan="4" style="text-align:right;font-weight:bold;">Comisión 6.383% (solo sobre efectivo):</td>
+                  <td></td>
+                  <td data-label="Efectivo" id="pmsysComisionEfectivo" style="font-weight:bold;">$0.00</td>
+                  <td data-label="Total" id="pmsysComision" style="font-weight:bold;">$0.00</td>
+                  <td></td>
+                </tr>
+                <tr class="fila-total-seccion-spm pie-con-etiquetas">
+                  <td colspan="4" style="text-align:right;font-weight:800;">Total PMSYS (subtotal + comisión)</td>
+                  <td data-label="TDD BBVA" id="pmsysFilaTDD" style="font-weight:800;">$0.00</td>
+                  <td data-label="Efectivo" id="pmsysFilaEfectivo" style="font-weight:800;">$0.00</td>
+                  <td data-label="Total" id="pmsysFilaTotal" style="font-weight:800;">$0.00</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -7771,14 +7797,27 @@
               </thead>
               <tbody id="cuerpoPMSYSAguinaldo"></tbody>
               <tfoot>
-                <tr>
-                  <td colspan="6" style="text-align:right;font-weight:bold;">Total aguinaldo:</td>
-                  <td id="aguinaldoTotalCalculado" style="font-weight:bold;">$0.00</td>
+                <!-- Subtotal, comisión y, al final, la fila PMSYSA con los
+                     totales del aguinaldo. -->
+                <tr class="pie-con-etiquetas">
+                  <td colspan="4" style="text-align:right;font-weight:bold;">Subtotal:</td>
+                  <td data-label="TDD BBVA" id="aguinaldoSubtotalTDD" style="font-weight:bold;">$0.00</td>
+                  <td data-label="Efectivo" id="aguinaldoSubtotalEfectivo" style="font-weight:bold;">$0.00</td>
+                  <td data-label="Total" id="aguinaldoTotalCalculado" style="font-weight:bold;">$0.00</td>
                   <td></td>
                 </tr>
-                <tr>
-                  <td colspan="6" style="text-align:right;font-weight:bold;">Comisión 6.383% (solo sobre efectivo):</td>
-                  <td id="aguinaldoComision" style="font-weight:bold;">$0.00</td>
+                <tr class="pie-con-etiquetas">
+                  <td colspan="4" style="text-align:right;font-weight:bold;">Comisión 6.383% (solo sobre efectivo):</td>
+                  <td></td>
+                  <td data-label="Efectivo" id="aguinaldoComisionEfectivo" style="font-weight:bold;">$0.00</td>
+                  <td data-label="Total" id="aguinaldoComision" style="font-weight:bold;">$0.00</td>
+                  <td></td>
+                </tr>
+                <tr class="fila-total-seccion-spm pie-con-etiquetas">
+                  <td colspan="4" style="text-align:right;font-weight:800;">Total PMSYSA (subtotal + comisión)</td>
+                  <td data-label="TDD BBVA" id="aguinaldoFilaTDD" style="font-weight:800;">$0.00</td>
+                  <td data-label="Efectivo" id="aguinaldoFilaEfectivo" style="font-weight:800;">$0.00</td>
+                  <td data-label="Total" id="aguinaldoFilaTotal" style="font-weight:800;">$0.00</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -14071,7 +14110,16 @@
             dd.autoTable({
               head: [['#', 'Colaborador', 'Salario Semanal', 'Semanas', 'TDD BBVA', 'Efectivo', 'Total']],
               body: rowsPMSYS,
-              foot: reglaPMSYS2 ? [['', 'Total', '', '', formatoMoneda(totalTDD, 'MXN'), formatoMoneda(totalEfectivo, 'MXN'), formatoMoneda(pmsysTotal, 'MXN')], ['', 'Comisión ' + pctComisionPDF + ' (solo sobre efectivo)', '', '', '', '', formatoMoneda(pmsysComision, 'MXN')]] : undefined,
+              // Subtotal, comisión y al final la fila PMSYS con los totales
+              // (en las SPM anteriores a la regla 2 la comisión era sobre el
+              // total y no se suma al efectivo).
+              foot: reglaPMSYS2
+                ? [['', 'Subtotal', '', '', formatoMoneda(totalTDD, 'MXN'), formatoMoneda(totalEfectivo, 'MXN'), formatoMoneda(pmsysTotal, 'MXN')],
+                   ['', 'Comisión ' + pctComisionPDF + ' (solo sobre efectivo)', '', '', '', formatoMoneda(pmsysComision, 'MXN'), formatoMoneda(pmsysComision, 'MXN')],
+                   ['', 'Total PMSYS', '', '', formatoMoneda(totalTDD, 'MXN'), formatoMoneda(totalEfectivo + pmsysComision, 'MXN'), formatoMoneda(pmsysTotal + pmsysComision, 'MXN')]]
+                : [['', 'Subtotal', '', '', formatoMoneda(totalTDD, 'MXN'), formatoMoneda(totalEfectivo, 'MXN'), formatoMoneda(pmsysTotal, 'MXN')],
+                   ['', 'Comisión ' + pctComisionPDF, '', '', '', '', formatoMoneda(pmsysComision, 'MXN')],
+                   ['', 'Total PMSYS', '', '', formatoMoneda(totalTDD, 'MXN'), formatoMoneda(totalEfectivo, 'MXN'), formatoMoneda(pmsysTotal + pmsysComision, 'MXN')]],
               startY: y + 11 * s,
               margin: margenTabla(margin, anchoUtil),
               tableWidth: anchoUtil,
@@ -14100,9 +14148,14 @@
               dd.autoTable({
                 head: [['#', 'Colaborador', 'Salario Semanal', 'Semanas', 'TDD BBVA', 'Efectivo', 'Total']],
                 body: rowsAguinaldo,
+                // Subtotal, comisión y al final la fila PMSYSA con los totales.
                 foot: reglaPMSYS2
-                  ? [['', 'Total aguinaldo', '', '', formatoMoneda(aguTDD, 'MXN'), formatoMoneda(aguEfectivo, 'MXN'), formatoMoneda(aguPDF.total, 'MXN')], ['', 'Comisión ' + pctComisionPDF + ' (solo sobre efectivo)', '', '', '', '', formatoMoneda(aguPDF.comision, 'MXN')]]
-                  : [['', 'Total aguinaldo', '', '', '', '', formatoMoneda(aguPDF.total, 'MXN')], ['', 'Comisión ' + pctComisionPDF, '', '', '', '', formatoMoneda(aguPDF.comision, 'MXN')]],
+                  ? [['', 'Subtotal', '', '', formatoMoneda(aguTDD, 'MXN'), formatoMoneda(aguEfectivo, 'MXN'), formatoMoneda(aguPDF.total, 'MXN')],
+                     ['', 'Comisión ' + pctComisionPDF + ' (solo sobre efectivo)', '', '', '', formatoMoneda(aguPDF.comision, 'MXN'), formatoMoneda(aguPDF.comision, 'MXN')],
+                     ['', 'Total PMSYSA', '', '', formatoMoneda(aguTDD, 'MXN'), formatoMoneda(aguEfectivo + aguPDF.comision, 'MXN'), formatoMoneda(aguPDF.total + aguPDF.comision, 'MXN')]]
+                  : [['', 'Subtotal', '', '', '', '', formatoMoneda(aguPDF.total, 'MXN')],
+                     ['', 'Comisión ' + pctComisionPDF, '', '', '', '', formatoMoneda(aguPDF.comision, 'MXN')],
+                     ['', 'Total PMSYSA', '', '', '', '', formatoMoneda(aguPDF.total + aguPDF.comision, 'MXN')]],
                 startY: y + 11 * s,
                 margin: margenTabla(margin, anchoUtil),
                 tableWidth: anchoUtil,
@@ -27224,13 +27277,29 @@
         window.recalcularTotalesPMSYS();
       };
 
+      // Pinta el pie de la tabla 1 o 1.1: Subtotal, Comisión y la última
+      // fila Total PMSYS / Total PMSYSA (= subtotal + comisión) con TDD
+      // BBVA, Efectivo + comisión y Total + comisión.
+      function pintarPieSeccionPMSYS(prefijo, tdd, efectivo, total, comision) {
+        var pon = function(id, v) { var el = document.getElementById(id); if (el) el.textContent = formatoMoneda(v, 'MXN'); };
+        pon(prefijo + 'SubtotalTDD', tdd);
+        pon(prefijo + 'SubtotalEfectivo', efectivo);
+        pon(prefijo + 'ComisionEfectivo', comision);
+        pon(prefijo + 'FilaTDD', tdd);
+        pon(prefijo + 'FilaEfectivo', efectivo + comision);
+        pon(prefijo + 'FilaTotal', total + comision);
+      }
+
       window.recalcularTotalesPMSYS = function() {
-        var total = 0, efectivo = 0;
+        var total = 0, efectivo = 0, tddTotal = 0;
         document.querySelectorAll('#cuerpoPMSYS .pmsys-importe-total').forEach(function(input) {
           total += parseNumero(input.value);
         });
         document.querySelectorAll('#cuerpoPMSYS .pmsys-efectivo').forEach(function(input) {
           efectivo += parseNumero(input.value);
+        });
+        document.querySelectorAll('#cuerpoPMSYS .pmsys-tdd').forEach(function(input) {
+          tddTotal += parseNumero(input.value);
         });
         // Comisión 6.383% solo sobre el Efectivo (como la tabla III).
         var comision = comisionEfectivoSPM(efectivo);
@@ -27238,6 +27307,7 @@
         var elComision = document.getElementById('pmsysComision');
         if (elTotal) elTotal.textContent = formatoMoneda(total, 'MXN');
         if (elComision) elComision.textContent = formatoMoneda(comision, 'MXN');
+        pintarPieSeccionPMSYS('pmsys', tddTotal, efectivo, total, comision);
         window.recalcularGranTotalSPM();
         return { total: total, comision: comision };
       };
@@ -27553,6 +27623,7 @@
         var elComision = document.getElementById('aguinaldoComision');
         if (elTotal) elTotal.textContent = formatoMoneda(r.total, 'MXN');
         if (elComision) elComision.textContent = formatoMoneda(r.comision, 'MXN');
+        pintarPieSeccionPMSYS('aguinaldo', r.tdd, r.efectivo, r.total, r.comision);
         window.recalcularGranTotalSPM();
         return r;
       };
