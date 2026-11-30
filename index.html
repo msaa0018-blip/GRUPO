@@ -893,6 +893,8 @@
   .pago-oc-pendiente { margin-top: 6px; font-size: 13px; font-weight: 600; white-space: normal; }
   .pago-oc-pendiente.error { color: #c0392b; }
   .pago-oc-monto-badge { display: block; margin-top: 3px; font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .concluir-oc-ver-todo { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .concluir-oc-ver-todo:empty { display: none; }
   /* Saldo a favor con el proveedor (pago de más) */
   .saldo-favor-caja { border: 2px solid #16a34a; background: #dcfce7; color: #14532d; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; font-size: 13px; white-space: normal; }
   .saldo-favor-caja b { font-size: 16px; white-space: nowrap; }
@@ -5992,6 +5994,7 @@
           </div>
           <div class="modal-body">
             <p class="text-muted" style="margin-bottom:12px;">Revisa la(s) factura(s) registradas y el complemento de pago (subido por Finanzas) antes de confirmar. Al confirmar, la OC pasa a CONCLUIDA.</p>
+            <div id="concluirOCVerTodo" class="concluir-oc-ver-todo"></div>
             <div id="concluirOCListaFacturas"></div>
             <div id="concluirOCResumen" style="margin:14px 0; padding:12px; background:var(--gray-50); border-radius:8px; font-weight:600;"></div>
             <div id="msgConcluirOC"></div>
@@ -6018,13 +6021,13 @@
       <div id="facturaSeleccionModal">
         <div class="modal-content" style="max-width:520px;">
           <div class="modal-header">
-            <h3>📎 Facturas de la OC</h3>
+            <h3>📎 <span id="facturaSeleccionTitulo">Facturas de la OC</span></h3>
             <div class="pdfPreview-btn-group">
               <button class="btn-modal-x" onclick="window.cerrarSeleccionFacturaOC()">✕</button>
             </div>
           </div>
           <div class="modal-body">
-            <p class="text-muted" style="margin-bottom:10px;">Esta OC tiene varias facturas comprobadas. Selecciona cuál deseas ver:</p>
+            <p class="text-muted" id="facturaSeleccionTexto" style="margin-bottom:10px;">Esta OC tiene varias facturas comprobadas. Selecciona cuál deseas ver:</p>
             <div id="facturaSeleccionLista"></div>
           </div>
         </div>
@@ -9933,7 +9936,10 @@
       var facturasPorOC = null;
       async function cargarFacturasPorOC() {
         try {
-          var r = await supabase.from('facturas_oc').select('oc_id, monto, diferencia');
+          // Con el complemento de cada factura (botón "🧾 Ver Complementos");
+          // si esa columna no existe, solo monto y diferencia (como antes).
+          var r = await supabase.from('facturas_oc').select('oc_id, monto, diferencia, complemento_pago_url');
+          if (r.error) r = await supabase.from('facturas_oc').select('oc_id, monto, diferencia');
           if (r.error) throw r.error;
           var mapa = {};
           (r.data || []).forEach(function(f) { (mapa[f.oc_id] = mapa[f.oc_id] || []).push(f); });
@@ -9961,6 +9967,27 @@
         // OC anteriores a la tabla facturas_oc: su única factura en la OC.
         if (!lista.length && o.uuidfactura && Number(o.montofactura) > 0) lista = [{ monto: o.montofactura }];
         try { return facturasCubrenOC(o, lista); } catch (eCubre) { return false; }
+      }
+
+      // Suma de las facturas registradas de la OC (para "Facturado X de Y").
+      function facturadoOCRegistrado(o) {
+        var lista = (facturasPorOC && facturasPorOC[o.id]) || [];
+        if (!lista.length && o.uuidfactura && Number(o.montofactura) > 0) lista = [{ monto: o.montofactura }];
+        return redondearMontoPago(lista.reduce(function(s, f) { return s + (Number(f.monto) || 0); }, 0));
+      }
+      // Qué le falta a una OC ya pagada para poder confirmarla (30/11/2026):
+      // 'FACTURA' (ninguna factura), 'FACTURA_PARCIAL' (las facturas no
+      // suman el total), 'COMPLEMENTO' (factura(s) PPD sin complemento de
+      // pago) o 'CONFIRMAR' (lista para que Contabilidad la concluya).
+      function faseOCPagada(o) {
+        if (!o.uuidfactura) return 'FACTURA';
+        if (facturasPorOC && !ocFacturadaPorCompleto(o)) return 'FACTURA_PARCIAL';
+        if (!ocComplementoListo(o)) return 'COMPLEMENTO';
+        return 'CONFIRMAR';
+      }
+      function textoFacturadoOC(o) {
+        var esperado = montoEsperadoFacturaOC(o);
+        return 'Facturado ' + formatoMoneda(facturadoOCRegistrado(o), esperado.moneda) + ' de ' + formatoMoneda(esperado.monto, esperado.moneda);
       }
 
       async function cargarDatos() {
@@ -17584,6 +17611,10 @@
         var urlsFacturas = facturas.map(function(f) { return f.factura_url; }).filter(Boolean);
         if (urlsFacturas.length > 1 && await abrirFacturasUnidas(urlsFacturas, 'Facturas de la OC (' + urlsFacturas.length + ')')) return;
 
+        var tituloSel = document.getElementById('facturaSeleccionTitulo');
+        var textoSel = document.getElementById('facturaSeleccionTexto');
+        if (tituloSel) tituloSel.textContent = 'Facturas de la OC';
+        if (textoSel) textoSel.textContent = 'Esta OC tiene varias facturas comprobadas. Selecciona cuál deseas ver:';
         var lista = document.getElementById('facturaSeleccionLista');
         if (lista) {
           lista.innerHTML = facturas.map(function(f, i) {
@@ -17620,18 +17651,28 @@
         if (tituloEl) tituloEl.textContent = titulo || 'Facturas';
         facturaVerUrlActual = null;
         contenedor._pdfRenderToken = (contenedor._pdfRenderToken || 0) + 1;
-        contenedor.innerHTML = '<div class="visualizar-pdf-cargando">Uniendo ' + urls.length + ' facturas…</div>';
+        contenedor.innerHTML = '<div class="visualizar-pdf-cargando">Uniendo ' + urls.length + ' documentos…</div>';
         modal.classList.add('active');
         try {
           var PDFLib = await cargarPdfLibOC();
           var unido = await PDFLib.PDFDocument.create();
+          // Si un archivo no se puede leer se muestran los demás y el
+          // título dice cuántos faltaron.
+          var noCargados = 0;
           for (var i = 0; i < urls.length; i++) {
-            var bytes = await obtenerBytesPDF(urls[i]);
-            if (!bytes) throw new Error('No se pudo descargar la factura ' + (i + 1) + '.');
-            var origen = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
-            var paginas = await unido.copyPages(origen, origen.getPageIndices());
-            paginas.forEach(function(pg) { unido.addPage(pg); });
+            try {
+              var bytes = await obtenerBytesPDF(urls[i]);
+              if (!bytes) throw new Error('No se pudo descargar el documento ' + (i + 1) + '.');
+              var origen = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
+              var paginas = await unido.copyPages(origen, origen.getPageIndices());
+              paginas.forEach(function(pg) { unido.addPage(pg); });
+            } catch (eDoc) {
+              console.warn('Documento ' + (i + 1) + ' no se pudo unir:', eDoc);
+              noCargados++;
+            }
           }
+          if (!unido.getPageCount()) throw new Error('No se pudo leer ningún documento.');
+          if (noCargados && tituloEl) tituloEl.textContent = (titulo || 'Facturas') + ' — ' + noCargados + ' no se pudo(ieron) cargar';
           // Sin flujos de objetos: así la corrección de fuentes de la vista
           // previa encuentra las fuentes de cada factura.
           var bytesUnidos = await unido.save({ useObjectStreams: false });
@@ -17648,6 +17689,107 @@
           return false;
         }
       }
+
+      // ===== VARIOS PDF DE UNA OC EN UN SOLO DOCUMENTO (30/11/2026) =====
+      // Comprobantes de pago (cada parcialidad sube el suyo), facturas y
+      // complementos de pago: con más de uno se muestran todos juntos, uno
+      // tras otro, en la misma ventana (y "🖨️ Imprimir" abre el PDF unido).
+      function urlsUnicas(lista) {
+        var urls = [];
+        (lista || []).forEach(function(u) { if (u && urls.indexOf(u) === -1) urls.push(u); });
+        return urls;
+      }
+      // Comprobantes de pago de la OC en orden de pago (parcialidades, 50/50
+      // y el que la liquidó), sin repetir.
+      function urlsComprobantesPagoOC(o) {
+        if (!o) return [];
+        var pagos = pagosRegistradosOC(o).slice().sort(function(a, b) { return (Number(a.numero) || 0) - (Number(b.numero) || 0); });
+        return urlsUnicas(pagos.map(function(p) { return p.comprobante_url; })
+          .concat([o.pago1_comprobante_url, o.pago2_comprobante_url, o.comprobante_pago_url]));
+      }
+      function urlsComplementosCacheOC(o) {
+        var lista = (facturasPorOC && facturasPorOC[o.id]) || [];
+        return urlsUnicas(lista.map(function(f) { return f.complemento_pago_url; }).concat([o.complemento_pago_url]));
+      }
+      function botonComprobantesOC(o) {
+        var n = urlsComprobantesPagoOC(o).length;
+        if (!n) return '';
+        return '<button class="btn-imprimir" onclick="window.verComprobantesOC(' + o.id + ')">💳 Ver Comprobante' + (n > 1 ? 's (' + n + ')' : '') + '</button>';
+      }
+      function botonComplementosOC(o) {
+        var n = urlsComplementosCacheOC(o).length;
+        if (!n) return '';
+        return '<button class="btn-imprimir" onclick="window.verComplementosOC(' + o.id + ')">🧾 Ver Complemento' + (n > 1 ? 's (' + n + ')' : '') + '</button>';
+      }
+      function buscarOCPorId(ocId) {
+        return (ordenes || []).find(function(x) { return String(x.id) === String(ocId); }) ||
+          (ocConclusionPendiente && ocConclusionPendiente.oc && String(ocConclusionPendiente.oc.id) === String(ocId) ? ocConclusionPendiente.oc : null);
+      }
+      async function facturasRegistradasOC(ocId) {
+        try {
+          var r = await supabase.from('facturas_oc').select('*').eq('oc_id', ocId).order('fecha', { ascending: true });
+          if (!r.error) return r.data || [];
+        } catch (eFac) {
+          console.error('Error consultando facturas de la OC:', eFac);
+        }
+        return [];
+      }
+      // Uno se abre directo; varios, unidos. Si no se pueden unir, lista
+      // para verlos uno por uno.
+      async function abrirDocumentosOC(documentos, titulo) {
+        var vistos = [];
+        documentos = (documentos || []).filter(function(d) {
+          if (!d || !d.url || vistos.indexOf(d.url) !== -1) return false;
+          vistos.push(d.url);
+          return true;
+        });
+        if (!documentos.length) { alert('Esta OC no tiene documentos para mostrar.'); return; }
+        if (documentos.length === 1) { await window.abrirFacturaVer(documentos[0].url, documentos[0].nombre); return; }
+        if (await abrirFacturasUnidas(documentos.map(function(d) { return d.url; }), titulo + ' (' + documentos.length + ')')) return;
+        var tituloSel = document.getElementById('facturaSeleccionTitulo');
+        var textoSel = document.getElementById('facturaSeleccionTexto');
+        var lista = document.getElementById('facturaSeleccionLista');
+        if (tituloSel) tituloSel.textContent = titulo;
+        if (textoSel) textoSel.textContent = 'No se pudieron unir en un solo documento. Selecciona cuál deseas ver:';
+        if (lista) {
+          lista.innerHTML = documentos.map(function(d) {
+            return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--gray-200);">' +
+              '<div><strong>' + escapeHTML(d.nombre) + '</strong></div>' +
+              '<button class="btn-imprimir" data-url="' + escapeHTML(d.url) + '" data-nombre="' + escapeHTML(d.nombre) + '" onclick="window.abrirFacturaVer(this.dataset.url, this.dataset.nombre)">👁️ Ver</button>' +
+              '</div>';
+          }).join('');
+        }
+        document.getElementById('facturaSeleccionModal').classList.add('active');
+      }
+      function documentosComprobantesOC(o) {
+        var urls = urlsComprobantesPagoOC(o);
+        return urls.map(function(u, i) { return { url: u, nombre: urls.length > 1 ? 'Comprobante de pago ' + (i + 1) : 'Comprobante de Pago' }; });
+      }
+      function documentosComplementosOC(o, facturas) {
+        var urls = urlsUnicas((facturas || []).map(function(f) { return f.complemento_pago_url; }).concat([o.complemento_pago_url]));
+        return urls.map(function(u, i) { return { url: u, nombre: urls.length > 1 ? 'Complemento de pago ' + (i + 1) : 'Complemento de Pago' }; });
+      }
+      window.verComprobantesOC = async function(ocId) {
+        var o = buscarOCPorId(ocId);
+        if (!o) return;
+        await abrirDocumentosOC(documentosComprobantesOC(o), 'Comprobantes de Pago');
+      };
+      window.verComplementosOC = async function(ocId) {
+        var o = buscarOCPorId(ocId);
+        if (!o) return;
+        await abrirDocumentosOC(documentosComplementosOC(o, await facturasRegistradasOC(o.id)), 'Complementos de Pago');
+      };
+      // Comprobantes de pago, facturas y complementos de la OC, todo en un
+      // solo documento (ventana "🏁 Concluir").
+      window.verDocumentosOC = async function(ocId) {
+        var o = buscarOCPorId(ocId);
+        if (!o) return;
+        var facturas = await facturasRegistradasOC(o.id);
+        var docsFacturas = facturas.length
+          ? facturas.map(function(f, i) { return { url: f.factura_url, nombre: 'Factura ' + (i + 1) }; })
+          : [{ url: o.factura_url, nombre: 'Factura' }];
+        await abrirDocumentosOC(documentosComprobantesOC(o).concat(docsFacturas, documentosComplementosOC(o, facturas)), 'Documentos de la OC');
+      };
 
       window.abrirFacturaVer = async function(url, titulo) {
         if (!url) return;
@@ -22795,7 +22937,7 @@
         doc.setFontSize(9);
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(90, 90, 90);
-        doc.text('Corte del ' + fechaTxt + ' · OC de los departamentos de ' + cuentas.join(', ') + ' · Generado: ' + new Date().toLocaleString(), pageWidth / 2, y, { align: 'center' });
+        doc.text('Corte del ' + fechaTxt + ' · ' + (grupo.todas ? 'OC de todas las áreas (' + cuentas.join(', ') + ')' : 'OC de los departamentos de ' + cuentas.join(', ')) + ' · Generado: ' + new Date().toLocaleString(), pageWidth / 2, y, { align: 'center' });
         y += 16;
         doc.setTextColor(0, 0, 0);
         var lista = grupo.pagadas.map(function(o) { return { o: o, estado: 'PAGADA' }; })
@@ -22815,18 +22957,48 @@
           var t = totales[mon];
           return ['', 'Total ' + mon, '', '', '', '', formatoMoneda(t.total, mon) + ' ' + mon, formatoMoneda(t.pagado, mon), formatoMoneda(t.facturado, mon), formatoMoneda(t.falta, mon)];
         });
-        doc.autoTable({
-          head: [['#', 'Código OC', 'Proveedor', 'Responsable', 'Pago', 'Último pago', 'Total OC', 'Pagado', 'Facturado', 'Falta por facturar']],
-          body: filas,
-          foot: pie,
-          startY: y,
-          margin: { top: margin, left: margin, right: margin, bottom: Math.max(MARGEN_INFERIOR_REPORTE, margin) },
-          styles: { fontSize: 8, cellPadding: 3, font: 'helvetica' },
-          headStyles: { fillColor: [11, 26, 51] },
-          footStyles: { fillColor: [230, 230, 230], textColor: [0, 0, 0], fontStyle: 'bold' },
-          columnStyles: { 1: { cellWidth: 170 }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' } },
-          didParseCell: function(data) { if (data.column.index >= 6 && data.section !== 'body') data.cell.styles.halign = 'right'; }
-        });
+        if (filas.length) {
+          doc.autoTable({
+            head: [['#', 'Código OC', 'Proveedor', 'Responsable', 'Pago', 'Último pago', 'Total OC', 'Pagado', 'Facturado', 'Falta por facturar']],
+            body: filas,
+            foot: pie,
+            startY: y,
+            margin: { top: margin, left: margin, right: margin, bottom: Math.max(MARGEN_INFERIOR_REPORTE, margin) },
+            styles: { fontSize: 8, cellPadding: 3, font: 'helvetica' },
+            headStyles: { fillColor: [11, 26, 51] },
+            footStyles: { fillColor: [230, 230, 230], textColor: [0, 0, 0], fontStyle: 'bold' },
+            columnStyles: { 1: { cellWidth: 170 }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' } },
+            didParseCell: function(data) { if (data.column.index >= 6 && data.section !== 'body') data.cell.styles.halign = 'right'; }
+          });
+          y = doc.lastAutoTable.finalY + 22;
+        }
+        // Contabilidad (30/11/2026): OC con facturas por el total que ya
+        // puede confirmar o que esperan el complemento de pago.
+        var porConfirmar = grupo.todas
+          ? (grupo.listas || []).map(function(o) { return { o: o, situacion: 'Lista para confirmar' }; })
+              .concat((grupo.complemento || []).map(function(o) { return { o: o, situacion: 'Falta complemento de pago (PPD)' }; }))
+          : [];
+        if (porConfirmar.length) {
+          var altoPagina = doc.internal.pageSize.getHeight();
+          if (y > altoPagina - Math.max(MARGEN_INFERIOR_REPORTE, margin) - 70) { doc.addPage(); y = margin + 24; }
+          doc.setFontSize(11);
+          doc.setFont('helvetica', 'bold');
+          doc.text('OC CON FACTURAS POR EL TOTAL, PENDIENTES DE CONFIRMAR', margin, y);
+          doc.setFont('helvetica', 'normal');
+          doc.autoTable({
+            head: [['#', 'Código OC', 'Proveedor', 'Responsable', 'Último pago', 'Total OC', 'Facturado', 'Situación']],
+            body: porConfirmar.map(function(x, i) {
+              var m = montosPagoOC(x.o);
+              return [i + 1, x.o.codigo || ('OC-' + x.o.id), x.o.proveedor || '—', x.o.responsable || '—', fechaCortaTelegram(fechaUltimoPagoOC(x.o)),
+                formatoMoneda(m.total, m.moneda) + ' ' + m.moneda, formatoMoneda(facturadoDe(x.o), m.moneda), x.situacion];
+            }),
+            startY: y + 8,
+            margin: { top: margin, left: margin, right: margin, bottom: Math.max(MARGEN_INFERIOR_REPORTE, margin) },
+            styles: { fontSize: 8, cellPadding: 3, font: 'helvetica' },
+            headStyles: { fillColor: [11, 26, 51] },
+            columnStyles: { 1: { cellWidth: 170 }, 5: { halign: 'right' }, 6: { halign: 'right' } }
+          });
+        }
         agregarPiePaginaReporte(doc, 'REPORTE-CXP-OC-SIN-FACTURA');
         return doc;
       }
@@ -22893,25 +23065,46 @@
           var facturadoOCReporte = function(o) {
             return redondearMontoPago(facturasDeOCReporte(o).reduce(function(sum, f) { return sum + (Number(f.monto) || 0); }, 0));
           };
+          // Contabilidad (p. ej. AAM) también recibe el reporte, con las OC
+          // de todas las áreas, y además las que ya puede confirmar
+          // ("🏁 Concluir") y las que solo esperan el complemento de pago
+          // (30/11/2026).
+          var contadores = (rU.data || []).filter(function(u) { return usuarioTieneAlgunRol(u, ['Contabilidad']); }).map(function(u) { return u.usuario; });
+          var listasConfirmar = [], esperanComplemento = [];
+          if (contadores.length && facturasDe) {
+            vigentes.forEach(function(o) {
+              if (o.estadopago !== 'PAGADA' || !o.uuidfactura) return;
+              var cubre;
+              try { cubre = facturasCubrenOC(o, facturasDeOCReporte(o)); } catch (eCubreC) { cubre = false; }
+              if (!cubre) return;
+              if (ocComplementoListo(o)) listasConfirmar.push(o); else esperanComplemento.push(o);
+            });
+          }
           vigentes = vigentes.filter(function(o) {
             if (!facturasDe) return !o.uuidfactura;
             try { return !facturasCubrenOC(o, facturasDeOCReporte(o)); } catch (eCubre) { return !o.uuidfactura; }
           });
           var pagadasSinFactura = vigentes.filter(function(o) { return o.estadopago === 'PAGADA'; });
           var parcialesSinFactura = tipo === '29' ? vigentes.filter(function(o) { return o.estadopago !== 'PAGADA' && montosPagoOC(o).pagado > 0; }) : [];
-          if (!pagadasSinFactura.length && !parcialesSinFactura.length) return;
+          if (!pagadasSinFactura.length && !parcialesSinFactura.length && !listasConfirmar.length && !esperanComplemento.length) return;
 
           // Jefe -> OC de sus departamentos
           var porJefe = {};
           var agregar = function(o, lista) {
             var d = deptoDeOC(o);
             jefesDeDeptoConDatos(d.empresa, d.departamento, rU.data || []).forEach(function(j) {
-              porJefe[j] = porJefe[j] || { pagadas: [], parciales: [] };
+              porJefe[j] = porJefe[j] || { pagadas: [], parciales: [], listas: [], complemento: [], todas: false };
               porJefe[j][lista].push(o);
             });
           };
           pagadasSinFactura.forEach(function(o) { agregar(o, 'pagadas'); });
           parcialesSinFactura.forEach(function(o) { agregar(o, 'parciales'); });
+          // Contabilidad: todas las áreas (si también es jefe, esto ya lo
+          // incluye).
+          contadores.forEach(function(cu) {
+            porJefe[cu] = { pagadas: pagadasSinFactura.slice(), parciales: parcialesSinFactura.slice(),
+              listas: listasConfirmar.slice(), complemento: esperanComplemento.slice(), todas: true };
+          });
 
           // Un solo mensaje por persona (cuentas dobles con el mismo chat).
           var porChat = {};
@@ -22919,10 +23112,12 @@
           for (var i = 0; i < jefes.length; i++) {
             var chat = await obtenerTelegramChatIdUsuario(jefes[i]);
             if (!chat) { console.warn('Reporte de facturas: ' + jefes[i] + ' no tiene Chat ID de Telegram registrado.'); continue; }
-            var g = porChat[chat] = porChat[chat] || { usuarios: [], pagadas: [], parciales: [] };
+            var g = porChat[chat] = porChat[chat] || { usuarios: [], pagadas: [], parciales: [], listas: [], complemento: [], todas: false };
             g.usuarios.push(jefes[i]);
-            porJefe[jefes[i]].pagadas.forEach(function(o) { if (g.pagadas.indexOf(o) === -1) g.pagadas.push(o); });
-            porJefe[jefes[i]].parciales.forEach(function(o) { if (g.parciales.indexOf(o) === -1) g.parciales.push(o); });
+            if (porJefe[jefes[i]].todas) g.todas = true;
+            ['pagadas', 'parciales', 'listas', 'complemento'].forEach(function(k) {
+              porJefe[jefes[i]][k].forEach(function(o) { if (g[k].indexOf(o) === -1) g[k].push(o); });
+            });
           }
 
           var esc = escaparHTMLTelegram;
@@ -22939,27 +23134,46 @@
             return (o.codigo || ('OC-' + o.id)) + ' — ' + (o.proveedor || '—') + ' — pagado ' + formatoMoneda(m.pagado, m.moneda) + ' de ' +
               formatoMoneda(m.total, m.moneda) + ' ' + m.moneda + ' — último pago ' + fechaCortaTelegram(fechaUltimoPagoOC(o)) + ' — resp. ' + (o.responsable || '—');
           };
+          var formatoListaConfirmar = function(o) {
+            var m = montosPagoOC(o);
+            return (o.codigo || ('OC-' + o.id)) + ' — ' + (o.proveedor || '—') + ' — ' + formatoMoneda(m.total, m.moneda) + ' ' + m.moneda +
+              ' — facturado ' + formatoMoneda(facturadoOCReporte(o), m.moneda) + ' — resp. ' + (o.responsable || '—');
+          };
           var chats = Object.keys(porChat);
           for (var c = 0; c < chats.length; c++) {
             var grupo = porChat[chats[c]];
-            if (!grupo.pagadas.length && !grupo.parciales.length) continue;
+            if (!grupo.pagadas.length && !grupo.parciales.length && !grupo.listas.length && !grupo.complemento.length) continue;
             var cuentas = grupo.usuarios.slice().sort();
             var clave = 'FACTURAS' + tipo + '-' + mes + '-' + cuentas.join('+');
-            var tomado = await tomarAvisoPeriodico(clave, cuentas.join(', '), grupo.pagadas.length + ' pagadas sin factura, ' + grupo.parciales.length + ' con pago parcial');
+            var tomado = await tomarAvisoPeriodico(clave, cuentas.join(', '), grupo.pagadas.length + ' pagadas sin factura, ' + grupo.parciales.length + ' con pago parcial' +
+              (grupo.todas ? ', ' + grupo.listas.length + ' listas para confirmar, ' + grupo.complemento.length + ' sin complemento' : ''));
             if (tomado === 'error') return;   // sin la tabla no se envía (evita repetirlo)
             if (tomado === 'ya') continue;
+            // Contabilidad: secciones de las OC que ya puede confirmar y de
+            // las que solo esperan el complemento de pago.
+            var seccionesContabilidad = grupo.todas
+              ? '🏁 <b>OC listas para confirmar (pagadas y con facturas por el total):</b>\n' +
+                (grupo.listas.length ? renglonesReporteTelegram(grupo.listas, formatoListaConfirmar) + '\n👉 Confírmalas en 📬 Bandeja de OC (🏁 Concluir).' : '• Ninguna') + '\n\n' +
+                '💰 <b>Con facturas por el total, en espera del complemento de pago (PPD):</b>\n' +
+                (grupo.complemento.length ? renglonesReporteTelegram(grupo.complemento, formatoListaConfirmar) : '• Ninguna') + '\n\n'
+              : '';
             var texto = tipo === '25'
               ? '🧾 <b>PAGOS PENDIENTES DE FACTURAR</b>\n📅 Corte del ' + esc(fechaHoyTxt) + '\n\n' +
-                'OC de tu departamento pagadas que aún no tienen factura (o cuyas facturas no suman el total):\n' + renglonesReporteTelegram(grupo.pagadas, formatoPagada) + '\n\n' +
-                '💲 <b>Total:</b> ' + esc(grupo.pagadas.length + ' OC por ' + totalesPorMonedaTexto(grupo.pagadas, 'total')) + '\n\n' +
-                'Pide a cada responsable que suba su factura antes del cierre de mes.\n👉 📬 Bandeja de OC (📄 Factura):\n' + esc(URL_APP_TELEGRAM)
+                (grupo.todas ? 'OC pagadas (todas las áreas) que aún no tienen factura (o cuyas facturas no suman el total):\n' : 'OC de tu departamento pagadas que aún no tienen factura (o cuyas facturas no suman el total):\n') +
+                (grupo.pagadas.length ? renglonesReporteTelegram(grupo.pagadas, formatoPagada) + '\n\n' +
+                  '💲 <b>Total:</b> ' + esc(grupo.pagadas.length + ' OC por ' + totalesPorMonedaTexto(grupo.pagadas, 'total')) : '• Ninguna') + '\n\n' +
+                seccionesContabilidad +
+                (grupo.todas ? 'Cada responsable debe subir su factura antes del cierre de mes.' : 'Pide a cada responsable que suba su factura antes del cierre de mes.') + '\n👉 📬 Bandeja de OC (📄 Factura):\n' + esc(URL_APP_TELEGRAM)
               : '🧾 <b>PAGOS PENDIENTES DE FACTURAR A LA FECHA</b>\n📅 Corte del ' + esc(fechaHoyTxt) + '\n\n' +
-                '<b>OC pagadas sin factura completa:</b>\n' + (grupo.pagadas.length ? renglonesReporteTelegram(grupo.pagadas, formatoPagada) + '\n💲 Total: ' + esc(grupo.pagadas.length + ' OC por ' + totalesPorMonedaTexto(grupo.pagadas, 'total')) : '• Ninguna') + '\n\n' +
+                '<b>OC pagadas sin factura completa' + (grupo.todas ? ' (todas las áreas)' : '') + ':</b>\n' + (grupo.pagadas.length ? renglonesReporteTelegram(grupo.pagadas, formatoPagada) + '\n💲 Total: ' + esc(grupo.pagadas.length + ' OC por ' + totalesPorMonedaTexto(grupo.pagadas, 'total')) : '• Ninguna') + '\n\n' +
                 '<b>OC con pago parcial y sin factura:</b>\n' + (grupo.parciales.length ? renglonesReporteTelegram(grupo.parciales, formatoParcial) + '\n💲 Pagado: ' + esc(grupo.parciales.length + ' OC por ' + totalesPorMonedaTexto(grupo.parciales, 'pagado')) : '• Ninguna') + '\n\n' +
+                seccionesContabilidad +
                 'Último aviso antes del cierre de mes.\n👉 📬 Bandeja de OC (📄 Factura):\n' + esc(URL_APP_TELEGRAM);
             await enviarTelegramAChat(chats[c], texto, cuentas[0], 'Reporte ' + tipo + ' de pagos por facturar ' + mes);
             // Día 29: además, el reporte CXP en PDF con esas OC (28/11/2026).
-            if (tipo === '29') await enviarReporteCXPSinFactura(chats[c], grupo, cuentas, mes, fechaHoyTxt, facturadoOCReporte);
+            if (tipo === '29' && (grupo.pagadas.length || grupo.parciales.length || grupo.listas.length || grupo.complemento.length)) {
+              await enviarReporteCXPSinFactura(chats[c], grupo, cuentas, mes, fechaHoyTxt, facturadoOCReporte);
+            }
           }
         } catch (e) {
           console.warn('No se pudo revisar el reporte mensual de pagos por facturar:', e);
@@ -23026,6 +23240,44 @@
         } finally {
           revisandoComplementosCXC = false;
         }
+      }
+
+      // ===== AVISO A CONTABILIDAD: OC LISTA PARA CONFIRMAR (30/11/2026) =====
+      // Cuando una OC pagada por completo ya tiene facturas por su total y
+      // no le falta complemento de pago, los usuarios con rol Contabilidad
+      // (p. ej. AAM) reciben el aviso por Telegram para confirmarla con
+      // "🏁 Concluir".
+      async function destinatariosContabilidadOC() {
+        var usuarios = await usuariosParaAvisosSPM();
+        return usuarios.filter(function(u) { return usuarioTieneAlgunRol(u, ['Contabilidad']); }).map(function(u) { return u.usuario; });
+      }
+      async function avisarOCListaParaConfirmar(oc, facturas) {
+        try {
+          if (!oc || oc.estado === 'CONCLUIDA' || !ocPagadaPorCompleto(oc) || !ocComplementoListo(oc)) return null;
+          if (!facturas) facturas = await facturasRegistradasOC(oc.id);
+          if (!facturas.length && oc.uuidfactura && Number(oc.montofactura) > 0) facturas = [{ monto: oc.montofactura }];
+          if (!facturasCubrenOC(oc, facturas)) return null;
+          var esc = escaparHTMLTelegram;
+          var esperado = montoEsperadoFacturaOC(oc);
+          var suma = redondearMontoPago(facturas.reduce(function(t, f) { return t + (Number(f.monto) || 0); }, 0));
+          var texto = '🏁 <b>OC LISTA PARA CONFIRMAR</b>\n\n' +
+            '📄 <b>OC:</b> ' + esc(oc.codigo || ('OC-' + oc.id)) + '\n' +
+            '🏢 <b>Proveedor:</b> ' + esc(oc.proveedor || '—') + '\n' +
+            '💲 <b>Total:</b> ' + esc(formatoMoneda(esperado.monto, esperado.moneda) + ' ' + esperado.moneda) + '\n' +
+            '🧾 <b>Facturado:</b> ' + esc(formatoMoneda(suma, esperado.moneda) + ' en ' + facturas.length + (facturas.length === 1 ? ' factura' : ' facturas')) + '\n' +
+            '💰 <b>Complemento de pago:</b> ' + (oc.complemento_pago_url ? 'subido' : 'no requerido (PUE)') + '\n' +
+            '👤 <b>Responsable:</b> ' + esc(oc.responsable || '—') + '\n\n' +
+            'Está pagada por completo y sus facturas suman el total.\n👉 Confírmala en 📬 Bandeja de OC (🏁 Concluir):\n' + esc(URL_APP_TELEGRAM);
+          return await enviarAvisoSPMUsuarios(await destinatariosContabilidadOC(), texto, 'OC lista para confirmar ' + (oc.codigo || oc.id));
+        } catch (eAviso) {
+          console.warn('No se pudo avisar a Contabilidad de la OC lista para confirmar:', eAviso);
+          return null;
+        }
+      }
+      function textoAvisoContabilidadOC(r) {
+        if (!r) return '';
+        if (r.enviados.length) return '📨 Aviso a Contabilidad por Telegram enviado a: ' + r.enviados.join(', ') + '.';
+        return textoResultadoAvisoTelegram(r);
       }
 
       function textoResultadoAvisoTelegram(r) {
@@ -23613,7 +23865,7 @@
           var facturaGuardada = (data && data[0]) || nuevaFactura;
           ocConclusionPendiente.facturas.push(facturaGuardada);
           // La Bandeja oculta "📄 Factura" en cuanto las facturas cubren la OC.
-          if (facturasPorOC) facturasPorOC[oc.id] = ocConclusionPendiente.facturas.map(function(f) { return { oc_id: oc.id, monto: f.monto, diferencia: f.diferencia }; });
+          if (facturasPorOC) facturasPorOC[oc.id] = ocConclusionPendiente.facturas.map(function(f) { return { oc_id: oc.id, monto: f.monto, diferencia: f.diferencia, complemento_pago_url: f.complemento_pago_url || null }; });
 
           // Compatibilidad: la última factura comprobada también se
           // refleja en la propia OC (uuidfactura/montofactura/factura_url).
@@ -23689,6 +23941,16 @@
             mostrarFacturaComprobada(ocComplementoListo(oc)
               ? 'Factura PUE: no requiere complemento de pago. Contabilidad ya puede concluir la OC ("🏁 Concluir").'
               : 'Sube también el complemento de pago de la(s) factura(s) PPD ("💰 Complemento Pago" en la Bandeja de OC) para que Contabilidad pueda concluirla.');
+            // Lista para confirmar: aviso a Contabilidad (30/11/2026).
+            if (ocComplementoListo(oc)) {
+              avisarOCListaParaConfirmar(oc, ocConclusionPendiente.facturas.slice()).then(function(rConta) {
+                var extraConta = textoAvisoContabilidadOC(rConta);
+                var notaConta = document.getElementById('facturaComprobadaTexto');
+                if (!extraConta || !notaConta) return;
+                notaConta.textContent = (notaConta.textContent ? notaConta.textContent + '\n\n' : '') + extraConta;
+                notaConta.style.whiteSpace = 'pre-line';
+              });
+            }
           } else if (alcanzoLimite) {
             if (textoPaso) textoPaso.textContent = '⚠️ Se alcanzó el máximo de ' + MAX_FACTURAS_POR_OC + ' facturas y el monto acumulado (' + formatoMoneda(sumaActual, esperado.moneda) + ') no cubre el total de la OC (' + formatoMoneda(esperado.monto, esperado.moneda) + '). No es posible concluir el proceso; contacta a Finanzas/Administración.';
             if (btnContinuar) btnContinuar.classList.add('hidden');
@@ -23949,9 +24211,13 @@
           archivoComplementoPagoOCPendiente = null;
           document.getElementById('complementoPagoOCModal').classList.remove('active');
           render();
-          var mensajeComplemento = pendientesComplemento === 0
+          // Con el último complemento la OC queda lista: aviso a Contabilidad
+          // (30/11/2026).
+          var avisoContaComplemento = pendientesComplemento === 0 ? textoAvisoContabilidadOC(await avisarOCListaParaConfirmar(oc)) : '';
+          var mensajeComplemento = (pendientesComplemento === 0
             ? '✅ Complemento de pago subido. Queda pendiente de que Contabilidad confirme y concluya la OC.'
-            : '✅ Complemento de pago subido. Faltan ' + pendientesComplemento + ' factura(s) de esta OC por recibir su complemento.';
+            : '✅ Complemento de pago subido. Faltan ' + pendientesComplemento + ' factura(s) de esta OC por recibir su complemento.') +
+            (avisoContaComplemento ? '\n\n' + avisoContaComplemento : '');
           if (eraViaLink) {
             cerrarSesionPorLinkComplemento('¡Complemento subido, gracias!\n\n' + mensajeComplemento);
             return;
@@ -23998,6 +24264,20 @@
 
         var sumaActual = sumaFacturasOC();
 
+        // Ver todo junto: comprobantes de pago + facturas + complementos
+        // (30/11/2026).
+        var verTodo = document.getElementById('concluirOCVerTodo');
+        if (verTodo) {
+          var nComprobantes = urlsComprobantesPagoOC(oc).length;
+          var nFacturasPDF = ocConclusionPendiente.facturas.filter(function(f) { return f.factura_url; }).length;
+          var nComplementos = documentosComplementosOC(oc, ocConclusionPendiente.facturas).length;
+          var nTotalDocs = nComprobantes + (nFacturasPDF || (oc.factura_url ? 1 : 0)) + nComplementos;
+          verTodo.innerHTML =
+            (nTotalDocs > 1 ? '<button type="button" class="btn-success" onclick="window.verDocumentosOC(' + oc.id + ')">📑 Ver todo en un documento (' + nTotalDocs + ' PDF)</button>' : '') +
+            (nComprobantes ? '<button type="button" class="btn-imprimir" onclick="window.verComprobantesOC(' + oc.id + ')">💳 Comprobante' + (nComprobantes > 1 ? 's de pago (' + nComprobantes + ')' : ' de pago') + '</button>' : '') +
+            (nFacturasPDF > 1 ? '<button type="button" class="btn-imprimir" onclick="window.verFacturaOC(' + oc.id + ')">📎 Facturas juntas (' + nFacturasPDF + ')</button>' : '');
+        }
+
         var lista = document.getElementById('concluirOCListaFacturas');
         if (lista) {
           if (!ocConclusionPendiente.facturas.length) {
@@ -24029,7 +24309,8 @@
             (montoCompleto ? ' &nbsp;✅' : ' &nbsp;⚠️ incompleto') +
             (oc.complemento_pago_url
               ? ' &nbsp;|&nbsp; Complemento de pago: ✅ subido por ' + escapeHTML(oc.complemento_pago_subido_por || '—') +
-                ' &nbsp;<button type="button" class="btn-imprimir" onclick="window.abrirFacturaVer(\'' + escapeHTML(oc.complemento_pago_url) + '\', \'Complemento de Pago\')">👁️ Ver</button>'
+                ' &nbsp;<button type="button" class="btn-imprimir" onclick="window.verComplementosOC(' + oc.id + ')">👁️ Ver' +
+                (documentosComplementosOC(oc, ocConclusionPendiente.facturas).length > 1 ? ' (' + documentosComplementosOC(oc, ocConclusionPendiente.facturas).length + ')' : '') + '</button>'
               : (oc.complemento_requerido === false
                   ? ' &nbsp;|&nbsp; Complemento de pago: no requerido (factura PUE)'
                   : ' &nbsp;|&nbsp; Complemento de pago: ⚠️ pendiente')) +
@@ -25148,8 +25429,15 @@
             var badgeClass = '';
 
             if (o.estadopago === 'PAGADA') {
+              var faseCXP = o.estado !== 'CONCLUIDA' ? faseOCPagada(o) : '';
               if (!o.uuidfactura) {
                 estadoLabel = 'PEND. FACTURA';
+                badgeClass = 'badge-pendiente-pago';
+              } else if (faseCXP === 'FACTURA_PARCIAL') {
+                estadoLabel = 'PEND. FACTURA<span class="pago-oc-monto-badge">' + escapeHTML(textoFacturadoOC(o)) + '</span>';
+                badgeClass = 'badge-pendiente-pago';
+              } else if (faseCXP === 'COMPLEMENTO') {
+                estadoLabel = 'PEND. COMPLEMENTO';
                 badgeClass = 'badge-pendiente-pago';
               } else if (o.estado !== 'CONCLUIDA') {
                 estadoLabel = 'PEND. CONFIRMAR';
@@ -30290,9 +30578,18 @@
               estadoMostrado = '⏸️ PAUSADA';
             } else if (o.estado === 'AUTORIZADA') {
               if (o.estadopago === 'PAGADA') {
-                if (!o.uuidfactura) {
+                // "PEND. CONFIRMAR" solo cuando Contabilidad ya puede
+                // concluirla; si no, lo que falta (30/11/2026).
+                var faseBandeja = faseOCPagada(o);
+                if (faseBandeja === 'FACTURA') {
                   badgeClass = 'badge-pendiente-pago';
                   estadoMostrado = '📄 PEND. FACTURA';
+                } else if (faseBandeja === 'FACTURA_PARCIAL') {
+                  badgeClass = 'badge-pendiente-pago';
+                  estadoMostrado = '📄 PEND. FACTURA<span class="pago-oc-monto-badge">' + escapeHTML(textoFacturadoOC(o)) + '</span>';
+                } else if (faseBandeja === 'COMPLEMENTO') {
+                  badgeClass = 'badge-pendiente-pago';
+                  estadoMostrado = '🧾 PEND. COMPLEMENTO<span class="pago-oc-monto-badge">Falta el complemento de pago (PPD)</span>';
                 } else {
                   badgeClass = 'badge-paridad';
                   estadoMostrado = '⏳ PEND. CONFIRMAR';
@@ -30358,15 +30655,13 @@
               if (o.estado === 'AUTORIZADA' || o.estado === 'CONCLUIDA' || o.estado === 'PAGADA') {
                 acciones += '<button class="btn-imprimir" onclick="window.imprimirOC(' + idxOriginal + ')">🖨️ PDF</button>';
               }
-              if (o.comprobante_pago_url) {
-                acciones += '<button class="btn-imprimir" onclick="window.abrirFacturaVer(this.dataset.url, \'Comprobante de Pago\')" data-url="' + escapeHTML(o.comprobante_pago_url) + '">💳 Ver Comprobante</button>';
-              }
+              // Todos los comprobantes de pago (parcialidades incluidas) en un
+              // solo documento (30/11/2026).
+              acciones += botonComprobantesOC(o);
               if (o.factura_url) {
                 acciones += '<button class="btn-imprimir" onclick="window.verFacturaOC(' + o.id + ', this.dataset.url)" data-url="' + escapeHTML(o.factura_url) + '">📎 Ver Factura</button>';
               }
-              if (o.complemento_pago_url) {
-                acciones += '<button class="btn-imprimir" onclick="window.abrirFacturaVer(this.dataset.url, \'Complemento de Pago\')" data-url="' + escapeHTML(o.complemento_pago_url) + '">🧾 Ver Complemento</button>';
-              }
+              acciones += botonComplementosOC(o);
               acciones += '<button class="btn-imprimir" onclick="window.abrirChatOC(' + o.id + ')">💬 Chat</button>';
 
               if (!acciones) acciones = '—';
@@ -30378,15 +30673,13 @@
               if (puedeImprimir) {
                 acciones += '<button class="btn-imprimir" onclick="window.imprimirOC(' + idxOriginal + ')">🖨️ PDF</button>';
               }
-              if (o.comprobante_pago_url) {
-                acciones += '<button class="btn-imprimir" onclick="window.abrirFacturaVer(this.dataset.url, \'Comprobante de Pago\')" data-url="' + escapeHTML(o.comprobante_pago_url) + '">💳 Ver Comprobante</button>';
-              }
+              // Todos los comprobantes de pago (parcialidades incluidas) en un
+              // solo documento (30/11/2026).
+              acciones += botonComprobantesOC(o);
               if (o.factura_url) {
                 acciones += '<button class="btn-imprimir" onclick="window.verFacturaOC(' + o.id + ', this.dataset.url)" data-url="' + escapeHTML(o.factura_url) + '">📎 Ver Factura</button>';
               }
-              if (o.complemento_pago_url) {
-                acciones += '<button class="btn-imprimir" onclick="window.abrirFacturaVer(this.dataset.url, \'Complemento de Pago\')" data-url="' + escapeHTML(o.complemento_pago_url) + '">🧾 Ver Complemento</button>';
-              }
+              acciones += botonComplementosOC(o);
 
               if (!o.pausada) {
                 var esAdminFila = esAdminOC(actual);
