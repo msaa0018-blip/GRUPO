@@ -895,6 +895,15 @@
   .pago-oc-monto-badge { display: block; margin-top: 3px; font-size: 11px; font-weight: 500; white-space: nowrap; }
   .concluir-oc-ver-todo { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .concluir-oc-ver-todo:empty { display: none; }
+  /* Administrador: eliminar comprobantes, facturas y complementos (30/11/2026) */
+  .doc-admin-seccion { margin: 4px 0 14px; }
+  .doc-admin-seccion h4 { margin: 0 0 6px; font-size: .95rem; }
+  .doc-admin-fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 9px 0; border-bottom: 1px solid var(--gray-200); }
+  .doc-admin-info { display: flex; flex-direction: column; min-width: 0; flex: 1 1 220px; }
+  .doc-admin-info span { font-size: .85rem; color: var(--gray-600, #555); overflow-wrap: anywhere; }
+  .doc-admin-botones { display: flex; flex-wrap: wrap; gap: 6px; }
+  .doc-admin-botones button { width: auto; margin: 0; flex: 1 1 auto; }
+  .doc-admin-vacio { font-size: .9rem; color: var(--gray-600, #555); padding: 4px 0 8px; }
   /* Saldo a favor con el proveedor (pago de más) */
   .saldo-favor-caja { border: 2px solid #16a34a; background: #dcfce7; color: #14532d; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; font-size: 13px; white-space: normal; }
   .saldo-favor-caja b { font-size: 16px; white-space: nowrap; }
@@ -1457,7 +1466,7 @@
   @media (max-width: 550px) {
     #spmAutorizarLinkModal .spm-link-acciones { flex-direction: column; }
   }
-  #pdfPreviewModal, #facturaVerModal, #facturaSeleccionModal, #colaboradoresPreviewModal {
+  #pdfPreviewModal, #facturaVerModal, #facturaSeleccionModal, #documentosAdminOCModal, #colaboradoresPreviewModal {
     position: fixed;
     top: 0;
     left: 0;
@@ -1478,8 +1487,9 @@
      z-index: 2000), ya que "Ver Factura" se abre desde dentro de ella. */
   #facturaVerModal { z-index: 2200; }
   #facturaSeleccionModal { z-index: 2300; }
-  #pdfPreviewModal.active, #facturaVerModal.active, #facturaSeleccionModal.active, #colaboradoresPreviewModal.active { display: flex }
-  #pdfPreviewModal .modal-content, #facturaVerModal .modal-content, #facturaSeleccionModal .modal-content, #colaboradoresPreviewModal .modal-content {
+  #documentosAdminOCModal { z-index: 2100; }
+  #pdfPreviewModal.active, #facturaVerModal.active, #facturaSeleccionModal.active, #documentosAdminOCModal.active, #colaboradoresPreviewModal.active { display: flex }
+  #pdfPreviewModal .modal-content, #facturaVerModal .modal-content, #facturaSeleccionModal .modal-content, #documentosAdminOCModal .modal-content, #colaboradoresPreviewModal .modal-content {
     background: var(--modal-surface);
     border-radius: var(--modal-radius);
     border: 1px solid var(--modal-border);
@@ -1501,7 +1511,7 @@
      altura definida, .modal-body (flex:1) sí ocupa todo el espacio restante
      y el iframe lo llena completo. */
   #pdfPreviewModal .modal-content { height: 95vh; }
-  #pdfPreviewModal .modal-header, #facturaVerModal .modal-header, #facturaSeleccionModal .modal-header, #colaboradoresPreviewModal .modal-header {
+  #pdfPreviewModal .modal-header, #facturaVerModal .modal-header, #facturaSeleccionModal .modal-header, #documentosAdminOCModal .modal-header, #colaboradoresPreviewModal .modal-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -1511,7 +1521,7 @@
     border-bottom: 2px solid var(--modal-accent);
     padding-bottom: 12px;
   }
-  #pdfPreviewModal .modal-header h3, #facturaVerModal .modal-header h3, #facturaSeleccionModal .modal-header h3, #colaboradoresPreviewModal .modal-header h3 { margin: 0; font-size: 1.1rem; font-family: var(--font-display); font-weight: 700; letter-spacing: .2px; color: var(--modal-text); }
+  #pdfPreviewModal .modal-header h3, #facturaVerModal .modal-header h3, #facturaSeleccionModal .modal-header h3, #documentosAdminOCModal .modal-header h3, #colaboradoresPreviewModal .modal-header h3 { margin: 0; font-size: 1.1rem; font-family: var(--font-display); font-weight: 700; letter-spacing: .2px; color: var(--modal-text); }
   #pdfPreviewModal .modal-body, #facturaVerModal .modal-body, #colaboradoresPreviewModal .modal-body { flex: 1; overflow: auto; min-height: 300px }
   /* El PDF se dibuja como páginas <canvas> (ver .visualizar-pdf-viewer
      más abajo) dentro de este contenedor, que llena el alto disponible
@@ -1534,7 +1544,7 @@
     #pdfPreviewModal .modal-content, #facturaVerModal .modal-content, #colaboradoresPreviewModal .modal-content { max-width: 1100px; max-height: 96vh; height: 96vh; }
     #pdfPreviewModal .modal-body, #facturaVerModal .modal-body, #colaboradoresPreviewModal .modal-body { min-height: 80vh; }
   }
-  #pdfPreviewModal .modal-header .pdfPreview-btn-group, #facturaVerModal .modal-header .pdfPreview-btn-group, #facturaSeleccionModal .modal-header .pdfPreview-btn-group, #colaboradoresPreviewModal .modal-header .pdfPreview-btn-group {
+  #pdfPreviewModal .modal-header .pdfPreview-btn-group, #facturaVerModal .modal-header .pdfPreview-btn-group, #facturaSeleccionModal .modal-header .pdfPreview-btn-group, #documentosAdminOCModal .modal-header .pdfPreview-btn-group, #colaboradoresPreviewModal .modal-header .pdfPreview-btn-group {
     display: flex;
     gap: 10px;
     max-width: 50%;
@@ -4236,6 +4246,7 @@
             <button class="danger" onclick="window.ejecutarAccionOC('cancelar')">❌ Cancelar OC</button>
             <button class="btn-editar" onclick="window.ejecutarAccionOC('editar')">✏️ Editar OC</button>
             <button class="btn-editar" onclick="window.ejecutarAccionOC('notas')">📝 Notas de la OC</button>
+            <button id="ocAccionDocumentosBtn" class="warning" onclick="window.ejecutarAccionOC('documentos')">🧾 Comprobantes, facturas y complementos</button>
             <button class="danger" onclick="window.ejecutarAccionOC('eliminar')">🗑️ Eliminar</button>
           </div>
         </div>
@@ -6029,6 +6040,22 @@
           <div class="modal-body">
             <p class="text-muted" id="facturaSeleccionTexto" style="margin-bottom:10px;">Esta OC tiene varias facturas comprobadas. Selecciona cuál deseas ver:</p>
             <div id="facturaSeleccionLista"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Administrador: eliminar comprobantes de pago, facturas y complementos (30/11/2026) -->
+      <div id="documentosAdminOCModal">
+        <div class="modal-content" style="max-width:640px;">
+          <div class="modal-header">
+            <h3>🧾 Documentos — <span id="documentosAdminOCCodigo"></span></h3>
+            <div class="pdfPreview-btn-group">
+              <button class="btn-modal-x" onclick="window.cerrarDocumentosAdminOC()">✕</button>
+            </div>
+          </div>
+          <div class="modal-body">
+            <p class="text-muted" style="margin-bottom:10px;">Solo el Administrador. Cada eliminación pide confirmación y justificación y queda en la bitácora de la OC.</p>
+            <div id="documentosAdminOCLista"></div>
           </div>
         </div>
       </div>
@@ -17791,6 +17818,334 @@
         await abrirDocumentosOC(documentosComprobantesOC(o).concat(docsFacturas, documentosComplementosOC(o, facturas)), 'Documentos de la OC');
       };
 
+
+      // ===== ADMINISTRADOR: ELIMINAR COMPROBANTES, FACTURAS Y COMPLEMENTOS (30/11/2026) =====
+      // Desde "⚙️ Opciones" de la OC (solo Administrador) se abre la ventana
+      // con cada comprobante de pago, factura y complemento de pago.
+      // - Eliminar un comprobante = eliminar ESE pago (monto y comprobante):
+      //   la OC vuelve a deber ese monto; los pagos que quedan se renumeran.
+      //   Si deja de estar pagada por completo: si estaba CONCLUIDA regresa
+      //   a AUTORIZADA, y si sus productos entraron al inventario con el
+      //   pago (sin concluir) se restan, igual que "⏳ Pendiente".
+      // - Eliminar una factura (también se va su complemento) o quitar un
+      //   complemento: la OC recalcula su factura y su complemento; si
+      //   estaba CONCLUIDA y ya no queda completa, regresa a AUTORIZADA.
+      // Facturas y complementos se borran con las funciones
+      // eliminar_factura_oc y quitar_complemento_factura
+      // (eliminar_documentos_oc.sql). Todo queda en la bitácora (MODIFICADA).
+      var documentosAdminOCId = null;
+      var documentoAdminEnCurso = false;
+      function ocTieneDocumentosAdmin(o) {
+        return !!(o && (urlsComprobantesPagoOC(o).length || o.estadopago === 'PAGADA' || o.uuidfactura || o.factura_url || o.complemento_pago_url ||
+          (facturasPorOC && (facturasPorOC[o.id] || []).length)));
+      }
+      async function leerOCFrescaAdmin(ocId) {
+        var r = await supabase.from('ordenes').select('*').eq('id', ocId).maybeSingle();
+        if (r.error || !r.data) throw (r.error || new Error('No se encontró la OC.'));
+        var o = (ordenes || []).find(function(x) { return String(x.id) === String(ocId); });
+        if (o) { Object.assign(o, r.data); return o; }
+        return r.data;
+      }
+      function pagosGuardadosOC(oc) {
+        var lista = oc && oc.pagos;
+        if (typeof lista === 'string') { try { lista = JSON.parse(lista); } catch (e) { lista = []; } }
+        return Array.isArray(lista) ? lista : [];
+      }
+      // Guarda cambios en la OC; si falta una columna (SQL sin ejecutar) la
+      // quita y reintenta.
+      async function actualizarOCAdmin(ocId, updates) {
+        var upd = Object.assign({}, updates);
+        for (var intento = 0; intento < 6; intento++) {
+          var r = await supabase.from('ordenes').update(upd).eq('id', ocId);
+          if (!r.error) return upd;
+          var mCol = /'([a-z0-9_]+)' column/i.exec(r.error.message || '') || /column "?([a-z0-9_]+)"? (?:of relation|does not exist)/i.exec(r.error.message || '');
+          if (!mCol || !(mCol[1] in upd)) throw r.error;
+          delete upd[mCol[1]];
+        }
+        throw new Error('No se pudo actualizar la OC.');
+      }
+      // Intenta borrar el PDF del almacenamiento (si el bucket no lo
+      // permite, el archivo se queda; el registro ya se eliminó).
+      async function borrarArchivoStorageAdmin(url) {
+        try {
+          var mU = /\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/.exec(String(url || '').split('?')[0]);
+          if (!mU) return;
+          var r = await supabase.storage.from(mU[1]).remove([decodeURIComponent(mU[2])]);
+          if (r && r.error) console.warn('El archivo se quedó en el almacenamiento:', r.error);
+        } catch (e) { console.warn('El archivo se quedó en el almacenamiento:', e); }
+      }
+      window.abrirDocumentosAdminOC = async function(ocId) {
+        if (!esAdminOC(actual)) return alert('❌ Solo el Administrador puede eliminar comprobantes, facturas o complementos de pago.');
+        documentosAdminOCId = ocId;
+        var cont = document.getElementById('documentosAdminOCLista');
+        if (cont) cont.innerHTML = '<p class="text-muted">Cargando…</p>';
+        document.getElementById('documentosAdminOCModal').classList.add('active');
+        await pintarDocumentosAdminOC();
+      };
+      window.cerrarDocumentosAdminOC = function() {
+        documentosAdminOCId = null;
+        document.getElementById('documentosAdminOCModal').classList.remove('active');
+      };
+      async function pintarDocumentosAdminOC() {
+        var cont = document.getElementById('documentosAdminOCLista');
+        if (!cont || documentosAdminOCId == null) return;
+        try {
+          var oc = await leerOCFrescaAdmin(documentosAdminOCId);
+          var facturas = await facturasRegistradasOC(oc.id);
+          var elCod = document.getElementById('documentosAdminOCCodigo');
+          if (elCod) elCod.textContent = oc.codigo || ('OC-' + oc.id);
+          var m = montosPagoOC(oc);
+          var dinero = function(v) { return formatoMoneda(Number(v) || 0, m.moneda) + ' ' + m.moneda; };
+          var fila = function(titulo, detalle, url, nombreVer, accion, textoBoton) {
+            return '<div class="doc-admin-fila"><div class="doc-admin-info"><strong>' + escapeHTML(titulo) + '</strong><span>' + escapeHTML(detalle) + '</span></div>' +
+              '<div class="doc-admin-botones">' +
+              (url ? '<button type="button" class="btn-imprimir" data-url="' + escapeHTML(url) + '" data-nombre="' + escapeHTML(nombreVer) + '" onclick="window.abrirFacturaVer(this.dataset.url, this.dataset.nombre)">👁️ Ver</button>' : '') +
+              '<button type="button" class="danger" onclick="' + accion + '">' + textoBoton + '</button></div></div>';
+          };
+          var vacio = function(t) { return '<div class="doc-admin-vacio">' + escapeHTML(t) + '</div>'; };
+
+          // 1) Comprobantes de pago
+          var htmlPagos = '';
+          var pagos = pagosGuardadosOC(oc);
+          if (pagos.length) {
+            pagos.forEach(function(p, i) {
+              var aplicado = Number(p.aplicado_oc != null ? p.aplicado_oc : p.monto) || 0;
+              var det = dinero(p.monto) + ' — ' + fechaCortaTelegram(p.fecha) + (p.registro ? ' — registró ' + p.registro : '') +
+                (Number(p.saldo_a_favor) > 0 ? ' — aplicado ' + dinero(aplicado) + ', saldo a favor ' + dinero(p.saldo_a_favor) : '');
+              htmlPagos += fila('Pago ' + (p.numero || (i + 1)), det, p.comprobante_url, 'Comprobante de pago ' + (p.numero || (i + 1)),
+                'window.eliminarPagoOCAdmin(' + oc.id + ', ' + i + ')', '🗑️ Eliminar pago');
+            });
+          } else if (urlsComprobantesPagoOC(oc).length || oc.estadopago === 'PAGADA') {
+            var urlsAnt = urlsComprobantesPagoOC(oc);
+            htmlPagos += fila('Pago registrado (formato anterior)', 'Pagado ' + dinero(m.pagado) + ' de ' + dinero(m.total) + '. Al eliminarlo se borran todos los pagos de la OC.',
+              urlsAnt[0] || null, 'Comprobante de pago', 'window.eliminarPagoOCAdmin(' + oc.id + ', -1)', '🗑️ Eliminar pago');
+          }
+          // 2) Facturas
+          var htmlFacturas = '';
+          if (facturas.length) {
+            facturas.forEach(function(f, i) {
+              htmlFacturas += fila('Factura ' + (i + 1) + ' — ' + (f.tipo || ''), (f.uuid || '—') + ' — ' + dinero(f.monto) + ' — ' + fechaCortaTelegram(f.fecha) + (f.complemento_pago_url ? ' — con complemento' : ''),
+                f.factura_url, 'Factura ' + (i + 1), 'window.eliminarFacturaOCAdmin(' + oc.id + ', ' + f.id + ')', '🗑️ Eliminar factura');
+            });
+          } else if (oc.uuidfactura || oc.factura_url) {
+            htmlFacturas += fila('Factura (registro anterior)', (oc.uuidfactura || '—') + ' — ' + dinero(oc.montofactura), oc.factura_url, 'Factura',
+              'window.eliminarFacturaOCAdmin(' + oc.id + ', null)', '🗑️ Eliminar factura');
+          }
+          // 3) Complementos de pago
+          var htmlCompl = '';
+          var urlsComplFacturas = [];
+          facturas.forEach(function(f, i) {
+            if (!f.complemento_pago_url) return;
+            urlsComplFacturas.push(f.complemento_pago_url);
+            htmlCompl += fila('Complemento de la factura ' + (i + 1), (f.uuid || '—') + (f.complemento_subido_por ? ' — subió ' + f.complemento_subido_por : '') + (f.complemento_fecha_subida ? ' — ' + fechaCortaTelegram(f.complemento_fecha_subida) : ''),
+              f.complemento_pago_url, 'Complemento de pago ' + (i + 1), 'window.quitarComplementoOCAdmin(' + oc.id + ', ' + f.id + ')', '🗑️ Eliminar complemento');
+          });
+          if (oc.complemento_pago_url && urlsComplFacturas.indexOf(oc.complemento_pago_url) === -1) {
+            htmlCompl += fila('Complemento (registro anterior)', oc.complemento_pago_subido_por ? 'Subió ' + oc.complemento_pago_subido_por : 'Complemento guardado en la OC',
+              oc.complemento_pago_url, 'Complemento de pago', 'window.quitarComplementoOCAdmin(' + oc.id + ', null)', '🗑️ Eliminar complemento');
+          }
+          cont.innerHTML =
+            '<div class="doc-admin-seccion"><h4>💳 Comprobantes de pago</h4>' + (htmlPagos || vacio('Sin pagos registrados.')) + '</div>' +
+            '<div class="doc-admin-seccion"><h4>📎 Facturas</h4>' + (htmlFacturas || vacio('Sin facturas registradas.')) + '</div>' +
+            '<div class="doc-admin-seccion"><h4>💰 Complementos de pago</h4>' + (htmlCompl || vacio('Sin complementos de pago.')) + '</div>';
+        } catch (e) {
+          console.error('Documentos de la OC:', e);
+          cont.innerHTML = '<div class="alert">❌ No se pudieron leer los documentos: ' + escapeHTML(e && e.message ? e.message : String(e)) + '</div>';
+        }
+      }
+      async function despuesDeCambioDocumentosAdmin(oc, justificacion) {
+        await registrarBitacoraOC(oc, 'MODIFICADA', Number(oc.montototal) || 0, Number(oc.montototal) || 0, justificacion);
+        render();
+        if (typeof actualizarTotalesMenuPrincipal === 'function') actualizarTotalesMenuPrincipal();
+        await pintarDocumentosAdminOC();
+      }
+      // Recalcula en la OC su factura y su complemento con las facturas que
+      // quedan; si estaba CONCLUIDA y ya no está completa, regresa a
+      // AUTORIZADA.
+      async function recalcularFacturasOCAdmin(oc) {
+        var facturas = await facturasRegistradasOC(oc.id);
+        var upd;
+        if (!facturas.length) {
+          upd = { uuidfactura: null, montofactura: null, factura_url: null, complemento_requerido: null, complemento_pago_url: null,
+            complemento_pago_subido_por: null, diferencia_factura: null, nota_diferencia_factura: null };
+        } else {
+          var ultima = facturas[facturas.length - 1];
+          var cubre = facturasCubrenOC(oc, facturas);
+          var ppdSin = facturas.filter(function(f) { return facturaRequiereComplemento(f) && !f.complemento_pago_url; }).length;
+          var conCompl = facturas.filter(function(f) { return f.complemento_pago_url; });
+          var ultCompl = ppdSin === 0 && conCompl.length ? conCompl[conCompl.length - 1] : null;
+          upd = { uuidfactura: ultima.uuid || null, montofactura: Number(ultima.monto) || 0, factura_url: ultima.factura_url || null,
+            complemento_requerido: !(cubre && ppdSin === 0),
+            complemento_pago_url: ultCompl ? ultCompl.complemento_pago_url : null,
+            complemento_pago_subido_por: ultCompl ? (ultCompl.complemento_subido_por || null) : null,
+            diferencia_factura: null, nota_diferencia_factura: null };
+        }
+        var ocDespues = Object.assign({}, oc, upd);
+        var completa = facturas.length > 0 && ocPagadaPorCompleto(ocDespues) && facturasCubrenOC(ocDespues, facturas) && ocComplementoListo(ocDespues);
+        if (oc.estado === 'CONCLUIDA' && !completa) upd.estado = 'AUTORIZADA';
+        var guardado = await actualizarOCAdmin(oc.id, upd);
+        Object.assign(oc, guardado);
+        if (facturasPorOC) facturasPorOC[oc.id] = facturas.map(function(f) { return { oc_id: oc.id, monto: f.monto, diferencia: f.diferencia, complemento_pago_url: f.complemento_pago_url || null }; });
+        return { facturas: facturas, reabierta: upd.estado === 'AUTORIZADA' };
+      }
+      function mensajeErrorRPCDocumentosAdmin(e, funcion, que) {
+        var t = e && e.message ? e.message : String(e);
+        if (new RegExp(funcion, 'i').test(t) && /function|función|schema cache|does not exist|not find/i.test(t)) {
+          return 'Falta ejecutar en Supabase el SQL "eliminar_documentos_oc.sql". ' + que + ' no se eliminó.';
+        }
+        return t;
+      }
+
+      window.eliminarPagoOCAdmin = async function(ocId, indicePago) {
+        if (!esAdminOC(actual)) return alert('❌ Solo el Administrador puede eliminar comprobantes de pago.');
+        if (documentoAdminEnCurso) return;
+        documentoAdminEnCurso = true;
+        try {
+          var oc = await leerOCFrescaAdmin(ocId);
+          var m = montosPagoOC(oc);
+          var dinero = function(v) { return formatoMoneda(Number(v) || 0, m.moneda) + ' ' + m.moneda; };
+          var estabaPagada = oc.estadopago === 'PAGADA';
+          var lista = pagosGuardadosOC(oc);
+          var updates, textoConfirm, textoBitacora, urlsBorrar;
+          if (indicePago < 0 || !lista.length) {
+            // Pago en formato anterior: se borran todos los pagos (como "⏳ Pendiente").
+            urlsBorrar = urlsComprobantesPagoOC(oc);
+            updates = { estadopago: null, comprobante_pago_url: null, pago1_comprobante_url: null, pago1_fecha_confirmacion: null,
+              pago2_comprobante_url: null, pago2_fecha_confirmacion: null, pagos: [], monto_pagado: 0, fecha_siguiente_pago: null, aviso_pago_programado_en: null };
+            textoConfirm = '¿Eliminar el pago registrado de la OC ' + (oc.codigo || oc.id) + '?\n\nSe borran todos sus pagos y comprobantes; la OC vuelve a quedar por pagar ' + dinero(m.total) + '.';
+            textoBitacora = 'Pago eliminado por el Administrador (todos los pagos, ' + dinero(m.pagado) + '). Pendiente por pagar: ' + dinero(m.total) + '.';
+          } else {
+            var p = lista[indicePago];
+            if (!p) { alert('⚠️ Ese pago ya no existe. Se actualiza la lista.'); await pintarDocumentosAdminOC(); return; }
+            var restantes = lista.filter(function(x, k) { return k !== indicePago; }).map(function(x) { return Object.assign({}, x); });
+            var acumulado = 0;
+            restantes.forEach(function(x, k) {
+              acumulado = redondearMontoPago(acumulado + (Number(x.aplicado_oc != null ? x.aplicado_oc : x.monto) || 0));
+              x.numero = k + 1;
+              x.pagado_acumulado = acumulado;
+              x.pendiente = redondearMontoPago(Math.max(0, m.total - acumulado));
+              x.tipo = x.pendiente <= TOLERANCIA_PAGO_OC ? 'COMPLETO' : 'PARCIAL';
+            });
+            var liquida = restantes.length > 0 && redondearMontoPago(m.total - acumulado) <= TOLERANCIA_PAGO_OC;
+            var habiaInventario = lista.some(function(x) { return x && x.inventario_aplicado; });
+            restantes.forEach(function(x, k) { x.inventario_aplicado = liquida && habiaInventario && k === restantes.length - 1; });
+            var ultimo = restantes[restantes.length - 1] || null;
+            updates = { pagos: restantes, monto_pagado: acumulado, estadopago: liquida ? 'PAGADA' : null,
+              comprobante_pago_url: liquida ? (ultimo.comprobante_url || null) : null,
+              fecha_siguiente_pago: liquida ? null : (ultimo ? (ultimo.fecha_siguiente_pago || null) : null),
+              aviso_pago_programado_en: null };
+            if (oc.condicionpago === '50/50 FINIQUITO Y ANTICIPO') {
+              updates.pago1_comprobante_url = restantes[0] ? (restantes[0].comprobante_url || null) : null;
+              updates.pago1_fecha_confirmacion = restantes[0] ? (restantes[0].fecha || null) : null;
+              updates.pago2_comprobante_url = liquida && restantes.length > 1 ? (ultimo.comprobante_url || null) : null;
+              updates.pago2_fecha_confirmacion = liquida && restantes.length > 1 ? (ultimo.fecha || null) : null;
+            }
+            urlsBorrar = [p.comprobante_url].filter(function(u) { return u && !restantes.some(function(x) { return x.comprobante_url === u; }); });
+            var pendDespues = redondearMontoPago(Math.max(0, m.total - acumulado));
+            textoConfirm = '¿Eliminar el pago ' + (p.numero || (indicePago + 1)) + ' de la OC ' + (oc.codigo || oc.id) + ' por ' + dinero(p.monto) + '?\n\n' +
+              'La OC queda con pagado ' + dinero(acumulado) + ' de ' + dinero(m.total) + ' (pendiente ' + dinero(pendDespues) + ').' +
+              (Number(p.saldo_a_favor) > 0 ? '\n💚 También se borra el saldo a favor de ' + dinero(p.saldo_a_favor) + '.' : '');
+            textoBitacora = 'Pago ' + (p.numero || (indicePago + 1)) + ' eliminado por el Administrador (' + dinero(p.monto) + ', ' + fechaCortaTelegram(p.fecha) + '). Pagado: ' +
+              dinero(acumulado) + ' de ' + dinero(m.total) + '.';
+          }
+          var quedaPagada = updates.estadopago === 'PAGADA';
+          var reabre = !quedaPagada && oc.estado === 'CONCLUIDA';
+          if (reabre) updates.estado = 'AUTORIZADA';
+          var revertirInv = estabaPagada && !quedaPagada && oc.estado !== 'CONCLUIDA' && inventarioAplicadoOC(oc);
+          if (!confirm(textoConfirm +
+            (reabre ? '\n\n🔓 La OC está CONCLUIDA: regresa a AUTORIZADA.' : '') +
+            (revertirInv ? '\n\n📦 Se restarán del inventario los productos que entraron con el pago.' : ''))) return;
+          var justificacion = pedirJustificacionOC('Justificación para eliminar el pago (obligatoria):');
+          if (justificacion === null) return;
+          var productosRevertir = revertirInv ? parsearProductosOC(oc) : null;
+          var guardado = await actualizarOCAdmin(oc.id, updates);
+          Object.assign(oc, guardado);
+          if (productosRevertir) await revertirEntradaInventarioOC(oc, productosRevertir, 'Reversión de inventario: pago eliminado por el Administrador');
+          for (var u = 0; u < urlsBorrar.length; u++) await borrarArchivoStorageAdmin(urlsBorrar[u]);
+          await despuesDeCambioDocumentosAdmin(oc, textoBitacora + (reabre ? ' La OC regresa de CONCLUIDA a AUTORIZADA.' : '') + ' Motivo: ' + justificacion);
+          alert('✅ Pago eliminado.' + (quedaPagada ? '' : ' La OC ' + (oc.codigo || oc.id) + ' queda pendiente de pago (' + textoMontosPagoParcialOC(oc) + ').') +
+            (reabre ? '\n🔓 La OC regresó a AUTORIZADA.' : '') + (productosRevertir ? '\n📦 Se restaron del inventario los productos de la OC.' : ''));
+        } catch (e) {
+          console.error('Eliminar pago:', e);
+          alert('❌ No se pudo eliminar el pago: ' + (e && e.message ? e.message : e));
+        } finally {
+          documentoAdminEnCurso = false;
+        }
+      };
+
+      window.eliminarFacturaOCAdmin = async function(ocId, facturaId) {
+        if (!esAdminOC(actual)) return alert('❌ Solo el Administrador puede eliminar facturas.');
+        if (documentoAdminEnCurso) return;
+        documentoAdminEnCurso = true;
+        try {
+          var oc = await leerOCFrescaAdmin(ocId);
+          var m = montosPagoOC(oc);
+          var dinero = function(v) { return formatoMoneda(Number(v) || 0, m.moneda) + ' ' + m.moneda; };
+          var facturas = await facturasRegistradasOC(oc.id);
+          var f = facturaId == null ? null : facturas.find(function(x) { return String(x.id) === String(facturaId); });
+          if (facturaId != null && !f) { alert('⚠️ Esa factura ya no existe. Se actualiza la lista.'); await pintarDocumentosAdminOC(); return; }
+          var restantes = f ? facturas.filter(function(x) { return x !== f; }) : facturas;
+          var facturadoDespues = redondearMontoPago(restantes.reduce(function(t, x) { return t + (Number(x.monto) || 0); }, 0));
+          var desc = f ? 'la factura ' + (f.uuid || '') + ' por ' + dinero(f.monto) + (f.complemento_pago_url ? ' (y su complemento de pago)' : '')
+                       : 'la factura ' + (oc.uuidfactura || '') + ' (registro anterior)';
+          if (!confirm('¿Eliminar ' + desc + ' de la OC ' + (oc.codigo || oc.id) + '?\n\nFacturado después: ' + dinero(facturadoDespues) + ' de ' + dinero(m.total) + '.' +
+            (oc.estado === 'CONCLUIDA' ? '\n\n🔓 La OC está CONCLUIDA: si ya no queda completa regresa a AUTORIZADA.' : ''))) return;
+          var justificacion = pedirJustificacionOC('Justificación para eliminar la factura (obligatoria):');
+          if (justificacion === null) return;
+          if (f) {
+            var r = await supabase.rpc('eliminar_factura_oc', { p_factura_id: f.id, p_usuario: String(actual.usuario || actual.u || '') });
+            if (r.error) throw new Error(mensajeErrorRPCDocumentosAdmin(r.error, 'eliminar_factura_oc', 'La factura'));
+          }
+          var res = await recalcularFacturasOCAdmin(oc);
+          if (f) { await borrarArchivoStorageAdmin(f.factura_url); if (f.complemento_pago_url) await borrarArchivoStorageAdmin(f.complemento_pago_url); }
+          await despuesDeCambioDocumentosAdmin(oc, 'Factura eliminada por el Administrador: ' + (f ? (f.uuid || '') + ' (' + dinero(f.monto) + ', ' + (f.tipo || '') + ')' : (oc.uuidfactura || 'registro anterior')) +
+            '. Facturado: ' + dinero(facturadoDespues) + ' de ' + dinero(m.total) + '.' + (res.reabierta ? ' La OC regresa de CONCLUIDA a AUTORIZADA.' : '') + ' Motivo: ' + justificacion);
+          alert('✅ Factura eliminada. Facturado: ' + dinero(facturadoDespues) + ' de ' + dinero(m.total) + '.' + (res.reabierta ? '\n🔓 La OC regresó a AUTORIZADA.' : ''));
+        } catch (e) {
+          console.error('Eliminar factura:', e);
+          alert('❌ No se pudo eliminar la factura: ' + (e && e.message ? e.message : e));
+        } finally {
+          documentoAdminEnCurso = false;
+        }
+      };
+
+      window.quitarComplementoOCAdmin = async function(ocId, facturaId) {
+        if (!esAdminOC(actual)) return alert('❌ Solo el Administrador puede eliminar complementos de pago.');
+        if (documentoAdminEnCurso) return;
+        documentoAdminEnCurso = true;
+        try {
+          var oc = await leerOCFrescaAdmin(ocId);
+          var facturas = await facturasRegistradasOC(oc.id);
+          var f = facturaId == null ? null : facturas.find(function(x) { return String(x.id) === String(facturaId); });
+          if (facturaId != null && (!f || !f.complemento_pago_url)) { alert('⚠️ Ese complemento ya no existe. Se actualiza la lista.'); await pintarDocumentosAdminOC(); return; }
+          if (!confirm('¿Eliminar el complemento de pago ' + (f ? 'de la factura ' + (f.uuid || '') : '(registro anterior)') + ' de la OC ' + (oc.codigo || oc.id) + '?\n\n' +
+            'La OC no se podrá confirmar hasta que se suba otro complemento.' +
+            (oc.estado === 'CONCLUIDA' ? '\n\n🔓 La OC está CONCLUIDA: regresa a AUTORIZADA.' : ''))) return;
+          var justificacion = pedirJustificacionOC('Justificación para eliminar el complemento de pago (obligatoria):');
+          if (justificacion === null) return;
+          var urlQuitado = f ? f.complemento_pago_url : oc.complemento_pago_url;
+          var reabierta = false;
+          if (f) {
+            var r = await supabase.rpc('quitar_complemento_factura', { p_factura_id: f.id, p_usuario: String(actual.usuario || actual.u || '') });
+            if (r.error) throw new Error(mensajeErrorRPCDocumentosAdmin(r.error, 'quitar_complemento_factura', 'El complemento'));
+            reabierta = (await recalcularFacturasOCAdmin(oc)).reabierta;
+          } else {
+            var upd = { complemento_pago_url: null, complemento_pago_subido_por: null, complemento_requerido: true };
+            if (oc.estado === 'CONCLUIDA') { upd.estado = 'AUTORIZADA'; reabierta = true; }
+            Object.assign(oc, await actualizarOCAdmin(oc.id, upd));
+          }
+          if (urlQuitado) await borrarArchivoStorageAdmin(urlQuitado);
+          await despuesDeCambioDocumentosAdmin(oc, 'Complemento de pago eliminado por el Administrador' + (f ? ' (factura ' + (f.uuid || '') + ')' : '') + '.' +
+            (reabierta ? ' La OC regresa de CONCLUIDA a AUTORIZADA.' : '') + ' Motivo: ' + justificacion);
+          alert('✅ Complemento de pago eliminado.' + (reabierta ? '\n🔓 La OC regresó a AUTORIZADA.' : ''));
+        } catch (e) {
+          console.error('Eliminar complemento:', e);
+          alert('❌ No se pudo eliminar el complemento: ' + (e && e.message ? e.message : e));
+        } finally {
+          documentoAdminEnCurso = false;
+        }
+      };
+
       window.abrirFacturaVer = async function(url, titulo) {
         if (!url) return;
         var modal = document.getElementById('facturaVerModal');
@@ -24638,6 +24993,8 @@
         if (elCodigo) elCodigo.textContent = oc.codigo || '';
         var btnPausar = document.getElementById('ocAccionPausarBtn');
         if (btnPausar) btnPausar.textContent = oc.pausada ? '▶️ Reanudar' : '⏸️ Pausar';
+        var btnDocs = document.getElementById('ocAccionDocumentosBtn');
+        if (btnDocs) btnDocs.classList.toggle('hidden', !ocTieneDocumentosAdmin(oc));
         document.getElementById('ocAccionesModal').classList.add('active');
       };
 
@@ -24660,6 +25017,8 @@
           window.editarOC(index, true);
         } else if (accion === 'eliminar') {
           window.eliminarOC(index);
+        } else if (accion === 'documentos') {
+          if (ordenes[index]) window.abrirDocumentosAdminOC(ordenes[index].id);
         }
       };
 
