@@ -9943,8 +9943,18 @@
           facturasPorOC = null;
         }
       }
-      // true si las facturas registradas ya comprueban la OC (cubren su
-      // total o una la cerró con diferencia).
+      // true si la OC ya está pagada por completo (nada pendiente por pagar).
+      function ocPagadaPorCompleto(o) {
+        if (!o || o.estadopago !== 'PAGADA') return false;
+        try { return montosPagoOC(o).pendiente <= TOLERANCIA_MONTO_FACTURA; } catch (ePago) { return true; }
+      }
+      // Una OC solo se puede concluir (cerrar) con el pago completo y con
+      // facturas que sumen su total (28/11/2026).
+      function ocListaParaConcluir(o) {
+        return ocPagadaPorCompleto(o) && (facturasPorOC === null || ocFacturadaPorCompleto(o));
+      }
+      // true si las facturas registradas ya comprueban la OC (la suma de
+      // sus montos cubre el total).
       function ocFacturadaPorCompleto(o) {
         if (!o || !facturasPorOC) return false;
         var lista = facturasPorOC[o.id] || [];
@@ -22728,6 +22738,10 @@
       //   totalidad que aún no tienen factura.
       // - Día 29 (o el último día del mes, si tiene menos): la misma
       //   lista a la fecha, más las OC con pago parcial y sin factura.
+      //   Desde el 28/11/2026 además lleva adjunto el PDF "Reporte CXP — OC
+      //   sin factura completa" con esas OC.
+      // Desde el 28/11/2026 "sin factura" incluye las OC cuyas facturas
+      // todavía no suman el total de la OC (las facturas se complementan).
       // Si nadie abre el sistema ese día, sale en cuanto alguien lo abra
       // (el del 25, hasta antes del 29). No se envía a un Jefe sin
       // pendientes. Cada envío queda registrado en la tabla
@@ -22764,6 +22778,79 @@
         lista.forEach(function(o) { var m = montosPagoOC(o); porMoneda[m.moneda] = (porMoneda[m.moneda] || 0) + (Number(m[campo]) || 0); });
         return Object.keys(porMoneda).map(function(mon) { return formatoMoneda(porMoneda[mon], mon) + ' ' + mon; }).join(' + ');
       }
+      // PDF "Reporte CXP — OC sin factura completa" (día 29): OC pagadas
+      // cuyas facturas no suman el total y OC con pago parcial sin factura,
+      // con total, pagado, facturado y lo que falta por facturar.
+      async function generarPDFOCSinFactura(grupo, cuentas, fechaTxt, facturadoDe) {
+        var jsPDF = window.jspdf.jsPDF;
+        var doc = new jsPDF('l', 'pt', 'a4');
+        var pageWidth = doc.internal.pageSize.getWidth();
+        var margin = MARGEN_REPORTE_PT;
+        var y = margin + 24;
+        try { await agregarLogoUsuarioReporte(doc, pageWidth, margin, { logoEmpresaDerecha: true }); } catch (eLogo) {}
+        doc.setFontSize(15);
+        doc.setFont('helvetica', 'bold');
+        doc.text('REPORTE CXP — OC SIN FACTURA COMPLETA', pageWidth / 2, y, { align: 'center' });
+        y += 16;
+        doc.setFontSize(9);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(90, 90, 90);
+        doc.text('Corte del ' + fechaTxt + ' · OC de los departamentos de ' + cuentas.join(', ') + ' · Generado: ' + new Date().toLocaleString(), pageWidth / 2, y, { align: 'center' });
+        y += 16;
+        doc.setTextColor(0, 0, 0);
+        var lista = grupo.pagadas.map(function(o) { return { o: o, estado: 'PAGADA' }; })
+          .concat(grupo.parciales.map(function(o) { return { o: o, estado: 'PAGO PARCIAL' }; }));
+        var totales = {};
+        var filas = lista.map(function(x, i) {
+          var m = montosPagoOC(x.o);
+          var fact = facturadoDe(x.o);
+          var falta = Math.max(m.total - fact, 0);
+          var t = totales[m.moneda] = totales[m.moneda] || { total: 0, pagado: 0, facturado: 0, falta: 0 };
+          t.total += m.total; t.pagado += m.pagado; t.facturado += fact; t.falta += falta;
+          return [i + 1, x.o.codigo || ('OC-' + x.o.id), x.o.proveedor || '—', x.o.responsable || '—', x.estado,
+            fechaCortaTelegram(fechaUltimoPagoOC(x.o)), formatoMoneda(m.total, m.moneda) + ' ' + m.moneda, formatoMoneda(m.pagado, m.moneda),
+            formatoMoneda(fact, m.moneda), formatoMoneda(falta, m.moneda)];
+        });
+        var pie = Object.keys(totales).map(function(mon) {
+          var t = totales[mon];
+          return ['', 'Total ' + mon, '', '', '', '', formatoMoneda(t.total, mon) + ' ' + mon, formatoMoneda(t.pagado, mon), formatoMoneda(t.facturado, mon), formatoMoneda(t.falta, mon)];
+        });
+        doc.autoTable({
+          head: [['#', 'Código OC', 'Proveedor', 'Responsable', 'Pago', 'Último pago', 'Total OC', 'Pagado', 'Facturado', 'Falta por facturar']],
+          body: filas,
+          foot: pie,
+          startY: y,
+          margin: { top: margin, left: margin, right: margin, bottom: Math.max(MARGEN_INFERIOR_REPORTE, margin) },
+          styles: { fontSize: 8, cellPadding: 3, font: 'helvetica' },
+          headStyles: { fillColor: [11, 26, 51] },
+          footStyles: { fillColor: [230, 230, 230], textColor: [0, 0, 0], fontStyle: 'bold' },
+          columnStyles: { 1: { cellWidth: 170 }, 6: { halign: 'right' }, 7: { halign: 'right' }, 8: { halign: 'right' }, 9: { halign: 'right' } },
+          didParseCell: function(data) { if (data.column.index >= 6 && data.section !== 'body') data.cell.styles.halign = 'right'; }
+        });
+        agregarPiePaginaReporte(doc, 'REPORTE-CXP-OC-SIN-FACTURA');
+        return doc;
+      }
+
+      // Sube el PDF a Storage y lo manda por Telegram como documento (por
+      // su URL pública, igual que los comprobantes). Si algo falla, solo se
+      // registra: el aviso de texto ya salió.
+      async function enviarReporteCXPSinFactura(chatId, grupo, cuentas, mes, fechaTxt, facturadoDe) {
+        try {
+          var doc = await generarPDFOCSinFactura(grupo, cuentas, fechaTxt, facturadoDe);
+          var blob = doc.output('blob');
+          var ruta = 'reportes-cxp/REPORTE-CXP-OC-SIN-FACTURA-' + mes + '-' + cuentas.join('-') + '-' + Date.now() + '.pdf';
+          var sub = await supabase.storage.from('facturas-oc').upload(ruta, blob, { contentType: 'application/pdf', upsert: false });
+          if (sub.error) throw sub.error;
+          var url = supabase.storage.from('facturas-oc').getPublicUrl(ruta).data.publicUrl;
+          var r = await telegramAPI('sendDocument', { chat_id: chatId, document: url, caption: '📎 Reporte CXP — OC sin factura completa (corte del ' + fechaTxt + ')' });
+          if (!r || !r.ok) console.warn('Telegram no aceptó el reporte CXP en PDF:', r);
+          return !!(r && r.ok);
+        } catch (eRep) {
+          console.warn('No se pudo enviar el reporte CXP en PDF:', eRep);
+          return false;
+        }
+      }
+
       var revisandoReporteFacturas = false;
       async function revisarReporteMensualFacturas() {
         if (revisandoReporteFacturas || !actual) return;
@@ -22786,7 +22873,30 @@
             var p = proyectosTodos.find(function(x) { return normalizar(x.nombre) === normalizar(o.proyecto); });
             return p ? { empresa: p.empresa, departamento: p.departamento } : { empresa: o.empresa, departamento: o.departamento };
           };
-          var vigentes = (rO.data || []).filter(function(o) { return !o.pausada && !o.uuidfactura; });
+          var vigentes = (rO.data || []).filter(function(o) { return !o.pausada; });
+          // Facturas registradas de esas OC: la OC sigue en el reporte
+          // mientras la suma de sus facturas no llegue a su total. Si no se
+          // pueden leer, se usa la regla anterior (OC sin ninguna factura).
+          var facturasDe = null;
+          if (vigentes.length) {
+            var rFac = await supabase.from('facturas_oc').select('oc_id, monto').in('oc_id', vigentes.map(function(o) { return o.id; }));
+            if (!rFac.error) {
+              facturasDe = {};
+              (rFac.data || []).forEach(function(f) { (facturasDe[f.oc_id] = facturasDe[f.oc_id] || []).push(f); });
+            }
+          }
+          var facturasDeOCReporte = function(o) {
+            var l = (facturasDe && facturasDe[o.id]) || [];
+            if (!l.length && o.uuidfactura && Number(o.montofactura) > 0) l = [{ monto: o.montofactura }];
+            return l;
+          };
+          var facturadoOCReporte = function(o) {
+            return redondearMontoPago(facturasDeOCReporte(o).reduce(function(sum, f) { return sum + (Number(f.monto) || 0); }, 0));
+          };
+          vigentes = vigentes.filter(function(o) {
+            if (!facturasDe) return !o.uuidfactura;
+            try { return !facturasCubrenOC(o, facturasDeOCReporte(o)); } catch (eCubre) { return !o.uuidfactura; }
+          });
           var pagadasSinFactura = vigentes.filter(function(o) { return o.estadopago === 'PAGADA'; });
           var parcialesSinFactura = tipo === '29' ? vigentes.filter(function(o) { return o.estadopago !== 'PAGADA' && montosPagoOC(o).pagado > 0; }) : [];
           if (!pagadasSinFactura.length && !parcialesSinFactura.length) return;
@@ -22819,7 +22929,9 @@
           var fechaHoyTxt = fechaCortaTelegram(fechaHoyLocalISO());
           var formatoPagada = function(o) {
             var m = montosPagoOC(o);
+            var fact = facturadoOCReporte(o);
             return (o.codigo || ('OC-' + o.id)) + ' — ' + (o.proveedor || '—') + ' — ' + formatoMoneda(m.total, m.moneda) + ' ' + m.moneda +
+              (fact > 0 ? ' — facturado ' + formatoMoneda(fact, m.moneda) + ', falta ' + formatoMoneda(Math.max(m.total - fact, 0), m.moneda) : '') +
               ' — pagada el ' + fechaCortaTelegram(fechaUltimoPagoOC(o)) + ' — resp. ' + (o.responsable || '—');
           };
           var formatoParcial = function(o) {
@@ -22838,14 +22950,16 @@
             if (tomado === 'ya') continue;
             var texto = tipo === '25'
               ? '🧾 <b>PAGOS PENDIENTES DE FACTURAR</b>\n📅 Corte del ' + esc(fechaHoyTxt) + '\n\n' +
-                'OC de tu departamento pagadas que aún no tienen factura:\n' + renglonesReporteTelegram(grupo.pagadas, formatoPagada) + '\n\n' +
+                'OC de tu departamento pagadas que aún no tienen factura (o cuyas facturas no suman el total):\n' + renglonesReporteTelegram(grupo.pagadas, formatoPagada) + '\n\n' +
                 '💲 <b>Total:</b> ' + esc(grupo.pagadas.length + ' OC por ' + totalesPorMonedaTexto(grupo.pagadas, 'total')) + '\n\n' +
                 'Pide a cada responsable que suba su factura antes del cierre de mes.\n👉 📬 Bandeja de OC (📄 Factura):\n' + esc(URL_APP_TELEGRAM)
               : '🧾 <b>PAGOS PENDIENTES DE FACTURAR A LA FECHA</b>\n📅 Corte del ' + esc(fechaHoyTxt) + '\n\n' +
-                '<b>OC pagadas sin factura:</b>\n' + (grupo.pagadas.length ? renglonesReporteTelegram(grupo.pagadas, formatoPagada) + '\n💲 Total: ' + esc(grupo.pagadas.length + ' OC por ' + totalesPorMonedaTexto(grupo.pagadas, 'total')) : '• Ninguna') + '\n\n' +
+                '<b>OC pagadas sin factura completa:</b>\n' + (grupo.pagadas.length ? renglonesReporteTelegram(grupo.pagadas, formatoPagada) + '\n💲 Total: ' + esc(grupo.pagadas.length + ' OC por ' + totalesPorMonedaTexto(grupo.pagadas, 'total')) : '• Ninguna') + '\n\n' +
                 '<b>OC con pago parcial y sin factura:</b>\n' + (grupo.parciales.length ? renglonesReporteTelegram(grupo.parciales, formatoParcial) + '\n💲 Pagado: ' + esc(grupo.parciales.length + ' OC por ' + totalesPorMonedaTexto(grupo.parciales, 'pagado')) : '• Ninguna') + '\n\n' +
                 'Último aviso antes del cierre de mes.\n👉 📬 Bandeja de OC (📄 Factura):\n' + esc(URL_APP_TELEGRAM);
             await enviarTelegramAChat(chats[c], texto, cuentas[0], 'Reporte ' + tipo + ' de pagos por facturar ' + mes);
+            // Día 29: además, el reporte CXP en PDF con esas OC (28/11/2026).
+            if (tipo === '29') await enviarReporteCXPSinFactura(chats[c], grupo, cuentas, mes, fechaHoyTxt, facturadoOCReporte);
           }
         } catch (e) {
           console.warn('No se pudo revisar el reporte mensual de pagos por facturar:', e);
@@ -23864,6 +23978,10 @@
         if (!oc) return;
         if (oc.estadopago !== 'PAGADA') return alert('La OC debe estar pagada.');
         if (oc.estado === 'CONCLUIDA') return alert('Ya está concluida.');
+        if (!ocPagadaPorCompleto(oc)) {
+          var mPend = montosPagoOC(oc);
+          return alert('⚠️ La OC todavía tiene ' + formatoMoneda(mPend.pendiente, mPend.moneda) + ' ' + mPend.moneda + ' por pagar. No se puede concluir sin el pago completo.');
+        }
         if (!oc.uuidfactura) return alert('Aún no se ha registrado ninguna factura para esta OC.');
         if (!ocComplementoListo(oc)) return alert('⚠️ Todavía no se ha subido el complemento de pago de la(s) factura(s) PPD de esta OC. El responsable de la OC debe subirlo antes ("💰 Complemento Pago").');
 
@@ -23952,14 +24070,19 @@
           return;
         }
 
-        var ultimoTipo = ocConclusionPendiente.facturas.length ? ocConclusionPendiente.facturas[ocConclusionPendiente.facturas.length - 1].tipo : null;
-        if (ultimoTipo === 'PPD') {
-          var sumaActual = sumaFacturasOC();
-          var esperadoFinal = montoEsperadoFacturaOC(oc);
-          if (!facturasCubrenOC(oc, ocConclusionPendiente.facturas)) {
-            alert('⚠️ El monto acumulado de las facturas (' + formatoMoneda(sumaActual, esperadoFinal.moneda) + ') no cubre el total de la OC (' + formatoMoneda(esperadoFinal.monto, esperadoFinal.moneda) + '). No se puede concluir el proceso.');
-            return;
-          }
+        // Desde el 28/11/2026, con cualquier tipo de factura (antes solo se
+        // revisaba si la última era PPD): sin el pago completo o sin
+        // facturas que sumen el total de la OC no se concluye.
+        if (!ocPagadaPorCompleto(oc)) {
+          var mPendF = montosPagoOC(oc);
+          alert('⚠️ La OC todavía tiene ' + formatoMoneda(mPendF.pendiente, mPendF.moneda) + ' ' + mPendF.moneda + ' por pagar. No se puede concluir sin el pago completo.');
+          return;
+        }
+        var sumaActual = sumaFacturasOC();
+        var esperadoFinal = montoEsperadoFacturaOC(oc);
+        if (!facturasCubrenOC(oc, ocConclusionPendiente.facturas)) {
+          alert('⚠️ El monto acumulado de las facturas (' + formatoMoneda(sumaActual, esperadoFinal.moneda) + ') no cubre el total de la OC (' + formatoMoneda(esperadoFinal.monto, esperadoFinal.moneda) + '). No se puede concluir el proceso.');
+          return;
         }
 
         if (concluyendoOCEnCurso) return;
@@ -30316,7 +30439,8 @@
                 }
               }
               // Concluir la OC es exclusivo de Contabilidad/Administrador, y solo hasta que el responsable subió el complemento de pago (o no se requiere).
-              if ((rol === 'Contabilidad' || rol === 'Administrador') && o.estadopago === 'PAGADA' && o.estado !== 'CONCLUIDA' && o.uuidfactura && ocComplementoListo(o)) {
+              // Y solo con el pago completo y facturas que sumen el total de la OC (28/11/2026).
+              if ((rol === 'Contabilidad' || rol === 'Administrador') && o.estadopago === 'PAGADA' && o.estado !== 'CONCLUIDA' && o.uuidfactura && ocComplementoListo(o) && ocListaParaConcluir(o)) {
                 acciones += '<button class="btn-success" onclick="window.abrirConcluirOC(' + idxOriginal + ')">🏁 Concluir</button>';
               }
 
