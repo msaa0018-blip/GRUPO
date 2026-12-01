@@ -5871,7 +5871,7 @@
             </div>
             <div class="grupo-formulario">
               <label style="font-weight:500;" for="complementoPagoOCMonto">Monto del complemento *</label>
-              <input type="number" id="complementoPagoOCMonto" min="0" step="0.01" inputmode="decimal" placeholder="Monto que ampara el complemento" oninput="window.actualizarResumenComplementoOC()" style="width:100%;">
+              <input type="text" id="complementoPagoOCMonto" inputmode="decimal" autocomplete="off" placeholder="Monto que ampara el complemento (ej. 60589.70)" oninput="window.actualizarResumenComplementoOC()" style="width:100%;">
               <button type="button" id="complementoPagoOCUsarFalta" class="btn-imprimir hidden" style="margin-top:6px;" onclick="window.usarFaltaComplementoOC()">Usar lo que falta por complementar</button>
             </div>
             <div class="grupo-formulario">
@@ -24598,14 +24598,22 @@
         if (codigoEl) codigoEl.textContent = '— ' + (oc.codigo || ('OC-' + oc.id));
         var sel = document.getElementById('complementoPagoOCFactura');
         if (sel) {
+          var listaCompl = complementosOC(oc);
           sel.innerHTML = ppd.length ? ppd.map(function(f) {
+            var deFactura = listaCompl.filter(function(c) { return String(c.factura_id) === String(f.id); }).reduce(function(t, c) { return t + (Number(c.monto) || 0); }, 0);
             return '<option value="' + escapeHTML(String(f.id)) + '"' + (factura && f.id === factura.id ? ' selected' : '') + '>' +
-              escapeHTML((f.uuid || 'Factura') + ' — ' + formatoMoneda(Number(f.monto) || 0, estado.moneda) + (f.complemento_pago_url ? ' (ya tiene complemento)' : '')) + '</option>';
+              escapeHTML((f.uuid || 'Factura') + ' — ' + formatoMoneda(Number(f.monto) || 0, estado.moneda) + (deFactura > 0 ? ' · complementado ' + formatoMoneda(deFactura, estado.moneda) : '')) + '</option>';
           }).join('') : '<option value="">Factura de la OC</option>';
-          sel.disabled = ppd.length <= 1;
+          sel.disabled = false;
         }
         var montoInput = document.getElementById('complementoPagoOCMonto');
         if (montoInput) montoInput.value = '';
+        var textoZona = document.getElementById('complementoPagoOCDropzoneTexto');
+        if (textoZona) textoZona.textContent = '📄 Arrastra el PDF aquí, o toca para elegirlo desde el escritorio';
+        var inputArchivo = document.getElementById('complementoPagoOCInput');
+        if (inputArchivo) inputArchivo.value = '';
+        var msgAbrir = document.getElementById('msgComplementoPagoOC');
+        if (msgAbrir) msgAbrir.innerHTML = '';
         window.actualizarResumenComplementoOC();
         var texto = document.getElementById('complementoPagoOCDropzoneTexto');
         if (texto) texto.textContent = '📄 Arrastra el PDF aquí, o toca para elegirlo desde el escritorio';
@@ -24675,13 +24683,21 @@
         }
       }
 
+      // Monto escrito como 60589.70, 60,589.70 o $60,589.70 (01/12/2026).
+      function leerMontoComplementoOC() {
+        var t = String((document.getElementById('complementoPagoOCMonto') || {}).value || '').replace(/[\s$]/g, '').replace(/MXN|USD/gi, '');
+        if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
+        else if (/^\d+,\d{1,2}$/.test(t)) t = t.replace(',', '.');
+        var n = /^\d+(\.\d+)?$/.test(t) ? parseFloat(t) : NaN;
+        return isFinite(n) ? n : NaN;
+      }
       window.actualizarResumenComplementoOC = function() {
         var oc = indexComplementoPagoOCPendiente !== null ? ordenes[indexComplementoPagoOCPendiente] : null;
         var cont = document.getElementById('complementoPagoOCResumen');
         if (!oc || !cont) return null;
         var e = estadoComplementosOC(oc, facturasComplementoEnCurso);
         var mon = function(v) { return formatoMoneda(v, e.moneda); };
-        var monto = parseFloat((document.getElementById('complementoPagoOCMonto') || {}).value) || 0;
+        var monto = leerMontoComplementoOC() || 0;
         var despues = redondearMontoPago(e.complementado + monto);
         cont.innerHTML = 'Debe cubrir: <b>' + mon(e.requerido) + ' ' + e.moneda + '</b> (' + (e.depositado > e.totalOC + TOLERANCIA_MONTO_FACTURA ? 'depositado ' + mon(e.depositado) + ', total de la OC ' + mon(e.totalOC) : 'total de la OC') + ')' +
           '<br>Complementado: ' + mon(e.complementado) + ' · Falta: <b>' + mon(e.falta) + '</b>' +
@@ -24752,9 +24768,12 @@
         var oc = ordenes[indexComplementoPagoOCPendiente];
         if (!oc) return;
 
-        var montoCompl = parseFloat((document.getElementById('complementoPagoOCMonto') || {}).value);
+        var montoCompl = leerMontoComplementoOC();
         if (!montoCompl || montoCompl <= 0) {
-          if (msg) msg.innerHTML = '<div class="alert">❌ Captura el monto del complemento de pago.</div>';
+          var textoMonto = ((document.getElementById('complementoPagoOCMonto') || {}).value || '').trim();
+          var avisoMonto = textoMonto ? '❌ El monto "' + textoMonto + '" no es válido. Escríbelo con números, por ejemplo 60589.70 o 60,589.70.' : '❌ Captura el monto del complemento de pago.';
+          if (msg) msg.innerHTML = '<div class="alert">' + escapeHTML(avisoMonto) + '</div>';
+          alert(avisoMonto);
           return;
         }
         montoCompl = redondearMontoPago(montoCompl);
@@ -24764,10 +24783,12 @@
         }
         if (!archivoComplementoPagoOCPendiente) {
           if (msg) msg.innerHTML = '<div class="alert">❌ Adjunta el complemento de pago (PDF).</div>';
+          alert('❌ Adjunta el complemento de pago (PDF): arrástralo al recuadro punteado o tócalo para elegirlo.');
           return;
         }
         if (!esArchivoPDF(archivoComplementoPagoOCPendiente)) {
           if (msg) msg.innerHTML = '<div class="alert">❌ El documento adjunto debe ser un PDF.</div>';
+          alert('❌ El documento adjunto debe ser un PDF.');
           return;
         }
 
