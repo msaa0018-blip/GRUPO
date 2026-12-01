@@ -5971,8 +5971,8 @@
               <!-- Diferencia entre lo facturado y el total de la OC -->
               <div class="grupo-formulario hidden" id="grupoDiferenciaFactura">
                 <div id="facturaCajaDiferencia" class="saldo-favor-caja"></div>
-                <label style="font-weight:500;" for="facturaNotaDiferencia">Nota de la diferencia *</label>
-                <textarea id="facturaNotaDiferencia" rows="2" placeholder="Motivo de la diferencia y cómo se resolverá (mínimo 10 caracteres)" oninput="window.actualizarDiferenciaFacturaOC()" style="width:100%;box-sizing:border-box;"></textarea>
+                <label style="font-weight:500;" for="facturaNotaDiferencia">Justificación (las facturas pasan el total de la OC) *</label>
+                <textarea id="facturaNotaDiferencia" rows="2" placeholder="Por qué se factura más que el total de la OC (mínimo 10 caracteres)" oninput="window.actualizarDiferenciaFacturaOC()" style="width:100%;box-sizing:border-box;"></textarea>
               </div>
               <div class="grupo-formulario">
                 <label style="font-weight:500;">Adjuntar factura (PDF) *</label>
@@ -6017,6 +6017,11 @@
             <div id="concluirOCVerTodo" class="concluir-oc-ver-todo"></div>
             <div id="concluirOCListaFacturas"></div>
             <div id="concluirOCResumen" style="margin:14px 0; padding:12px; background:var(--gray-50); border-radius:8px; font-weight:600;"></div>
+            <div id="concluirOCSinComplemento" class="grupo-formulario hidden">
+              <div class="saldo-contra-caja" id="concluirOCSinComplementoTexto"></div>
+              <label style="font-weight:500;" for="concluirOCJustificacionComplemento">Justificación para concluir sin complemento de pago *</label>
+              <textarea id="concluirOCJustificacionComplemento" rows="2" placeholder="Por qué se concluye sin el complemento de pago (mínimo 10 caracteres)" style="width:100%;box-sizing:border-box;"></textarea>
+            </div>
             <div id="msgConcluirOC"></div>
             <button class="success full-width" id="btnConfirmarConcluirOC" onclick="window.finalizarProcesoFacturaOC()" style="margin-top:8px;">✔️ Confirmar y Concluir</button>
           </div>
@@ -9976,7 +9981,8 @@
         try {
           // Con el complemento de cada factura (botón "🧾 Ver Complementos");
           // si esa columna no existe, solo monto y diferencia (como antes).
-          var r = await supabase.from('facturas_oc').select('oc_id, monto, diferencia, complemento_pago_url');
+          var r = await supabase.from('facturas_oc').select('oc_id, monto, diferencia, nota_diferencia, complemento_pago_url');
+          if (r.error) r = await supabase.from('facturas_oc').select('oc_id, monto, diferencia, complemento_pago_url');
           if (r.error) r = await supabase.from('facturas_oc').select('oc_id, monto, diferencia');
           if (r.error) throw r.error;
           var mapa = {};
@@ -17998,7 +18004,7 @@
         if (oc.estado === 'CONCLUIDA' && !completa) upd.estado = 'AUTORIZADA';
         var guardado = await actualizarOCAdmin(oc.id, upd);
         Object.assign(oc, guardado);
-        if (facturasPorOC) facturasPorOC[oc.id] = facturas.map(function(f) { return { oc_id: oc.id, monto: f.monto, diferencia: f.diferencia, complemento_pago_url: f.complemento_pago_url || null }; });
+        if (facturasPorOC) facturasPorOC[oc.id] = facturas.map(function(f) { return { oc_id: oc.id, monto: f.monto, diferencia: f.diferencia, nota_diferencia: f.nota_diferencia || null, complemento_pago_url: f.complemento_pago_url || null }; });
         return { facturas: facturas, reabierta: upd.estado === 'AUTORIZADA' };
       }
       function mensajeErrorRPCDocumentosAdmin(e, funcion, que) {
@@ -21923,18 +21929,35 @@
         if (!oc || oc.diferencia_factura == null || oc.diferencia_factura === '' || isNaN(d) || Math.abs(d) <= 0.009) return null;
         return { monto: redondearMontoPago(d), moneda: montoEsperadoFacturaOC(oc).moneda, nota: oc.nota_diferencia_factura || '' };
       }
+      // Lo que las facturas pasan del total de la OC (30/11/2026): se
+      // calcula con las facturas registradas; la justificación es la de la
+      // factura que lo pasó (facturas_oc.nota_diferencia).
+      function excesoFacturasOC(oc, facturas) {
+        var lista = facturas || [];
+        if (!oc || !lista.length) return null;
+        var esperado = montoEsperadoFacturaOC(oc);
+        var suma = redondearMontoPago(lista.reduce(function(t, f) { return t + (Number(f.monto) || 0); }, 0));
+        var exceso = redondearMontoPago(suma - esperado.monto);
+        if (exceso <= TOLERANCIA_MONTO_FACTURA) return null;
+        var notas = lista.map(function(f) { return (f.nota_diferencia || '').trim(); }).filter(Boolean);
+        return { monto: exceso, moneda: esperado.moneda, facturado: suma, nota: notas.length ? notas[notas.length - 1] : '' };
+      }
+      // Fila de la OC: el saldo con el proveedor de ESTA OC es lo pagado de
+      // más menos lo facturado de más (30/11/2026). Si las facturas igualan
+      // o pasan lo pagado ya no aparece "saldo a favor".
       function htmlSaldoFavorFilaOC(oc) {
-        var html = '';
         var s = saldoFavorOC(oc);
-        if (s.monto > 0) {
-          html += '<br><span class="saldo-favor-badge" title="' + escapeHTML(s.notas.join(' | ')) + '">💚 Saldo a favor ' + escapeHTML(formatoMoneda(s.monto, s.moneda) + ' ' + s.moneda) + '</span>';
-        }
-        var d = diferenciaFacturaOC(oc);
-        if (d) {
-          html += '<br><span class="' + (d.monto < 0 ? 'saldo-favor-badge' : 'saldo-contra-badge') + '" title="' + escapeHTML(d.nota) + '">' +
-            (d.monto < 0 ? '💚 Factura: a favor ' : '🔴 Factura: en contra ') + escapeHTML(formatoMoneda(Math.abs(d.monto), d.moneda) + ' ' + d.moneda) + '</span>';
-        }
-        return html;
+        var e = excesoFacturasOC(oc, facturasPorOC ? facturasPorOC[oc.id] : null);
+        if (!(s.monto > 0) && !e) return '';
+        var moneda = s.monto > 0 ? s.moneda : e.moneda;
+        var neto = redondearMontoPago((s.monto > 0 ? s.monto : 0) - (e ? e.monto : 0));
+        var detalle = [];
+        if (s.monto > 0) detalle.push('Pago de más: +' + formatoMoneda(s.monto, s.moneda) + (s.notas.length ? ' (' + s.notas.join(' | ') + ')' : ''));
+        if (e) detalle.push('Facturado de más: -' + formatoMoneda(e.monto, e.moneda) + (e.nota ? ' (' + e.nota + ')' : ''));
+        var titulo = escapeHTML(detalle.join(' · '));
+        if (neto > 0.009) return '<br><span class="saldo-favor-badge" title="' + titulo + '">💚 Saldo a favor ' + escapeHTML(formatoMoneda(neto, moneda) + ' ' + moneda) + '</span>';
+        if (neto < -0.009) return '<br><span class="saldo-contra-badge" title="' + titulo + '">🔴 Saldo en contra ' + escapeHTML(formatoMoneda(-neto, moneda) + ' ' + moneda) + '</span>';
+        return '<br><span class="saldo-favor-badge" title="' + titulo + '">⚖️ Saldo compensado</span>';
       }
       function mismoProveedorOC(a, b) {
         if (!a || !b) return false;
@@ -21950,11 +21973,25 @@
         var r = await supabase.from('ordenes').select('*').neq('estado', 'CANCELADA');
         if (r.error) return null;
         var porMoneda = {}, detalle = [];
-        (r.data || []).filter(function(o) { return mismoProveedorOC(o, oc); }).forEach(function(o) {
+        var delProveedor = (r.data || []).filter(function(o) { return mismoProveedorOC(o, oc); });
+        // Facturas de esas OC (para lo facturado de más, 30/11/2026).
+        var facturasDe = {};
+        if (delProveedor.length) {
+          try {
+            var rf = await supabase.from('facturas_oc').select('*').in('oc_id', delProveedor.map(function(o) { return o.id; }));
+            if (!rf.error) (rf.data || []).forEach(function(f) { (facturasDe[f.oc_id] = facturasDe[f.oc_id] || []).push(f); });
+          } catch (eFac) { console.warn('Saldo con el proveedor sin facturas:', eFac); }
+        }
+        delProveedor.forEach(function(o) {
           var s = saldoFavorOC(o);
           if (s.monto > 0) {
             porMoneda[s.moneda] = redondearMontoPago((porMoneda[s.moneda] || 0) + s.monto);
             detalle.push({ codigo: o.codigo || ('OC-' + o.id), concepto: 'pago de más', monto: s.monto, moneda: s.moneda, nota: s.notas.join(' | ') });
+          }
+          var ex = excesoFacturasOC(o, facturasDe[o.id]);
+          if (ex) {
+            porMoneda[ex.moneda] = redondearMontoPago((porMoneda[ex.moneda] || 0) - ex.monto);
+            detalle.push({ codigo: o.codigo || ('OC-' + o.id), concepto: 'facturado de más', monto: -ex.monto, moneda: ex.moneda, nota: ex.nota || 'sin justificación' });
           }
           var d = diferenciaFacturaOC(o);
           if (d) {
@@ -24072,6 +24109,11 @@
       // esperado" en PUE y "excede el saldo pendiente" en PPD).
       var MIN_NOTA_DIFERENCIA_FACTURA = 10;
       function htmlDiferenciaFacturaItem(f, moneda) {
+        // Factura que pasó el total de la OC (30/11/2026).
+        if (f && Number(f.diferencia) > TOLERANCIA_MONTO_FACTURA && (f.nota_diferencia || '').trim()) {
+          return ' <span class="saldo-contra-badge" title="' + escapeHTML(f.nota_diferencia) + '">🔴 pasa el total por ' + escapeHTML(formatoMoneda(Number(f.diferencia), moneda)) + '</span>' +
+            '<br><span style="font-size:12px;color:var(--gray-600);">Justificación: ' + escapeHTML(f.nota_diferencia) + '</span>';
+        }
         if (!facturaCierraConDiferencia(f) || Math.abs(Number(f.diferencia)) <= TOLERANCIA_MONTO_FACTURA) return '';
         var d = Number(f.diferencia);
         return ' <span class="' + (d < 0 ? 'saldo-favor-badge' : 'saldo-contra-badge') + '" title="' + escapeHTML(f.nota_diferencia || '') + '">' +
@@ -24119,7 +24161,9 @@
           // se bloquea si ya no faltaba nada.
           pasaTotal: monto > 0 && sobra,
           excede: monto > 0 && sobra && (total - previa) <= TOLERANCIA_MONTO_FACTURA,
-          hayDiferencia: false
+          // 30/11/2026 (19:07): si con esta factura la suma pasa el total,
+          // se registra la diferencia con su justificación obligatoria.
+          hayDiferencia: monto > 0 && sobra && (total - previa) > TOLERANCIA_MONTO_FACTURA
         };
       }
       // Pinta el resumen y la diferencia en vivo; regresa el error que
@@ -24155,14 +24199,13 @@
         var caja = document.getElementById('facturaCajaDiferencia');
         if (caja && c.hayDiferencia) {
           var proveedor = c.oc.proveedor || 'el proveedor';
-          caja.className = c.falta ? 'saldo-favor-caja' : 'saldo-contra-caja';
-          caja.innerHTML = (c.falta ? '💚 Saldo a favor con ' : '🔴 Saldo en contra con ') + escapeHTML(proveedor) + ': <b>' +
-            escapeHTML(mon(Math.abs(c.dif)) + ' ' + c.moneda) + '</b>' +
-            '<small>Se facturaron ' + escapeHTML(mon(c.acumulado)) + ' y el total de la OC es ' + escapeHTML(mon(c.total)) + '.</small>';
+          caja.className = 'saldo-contra-caja';
+          caja.innerHTML = '🔴 Las facturas pasan el total de la OC por <b>' + escapeHTML(mon(Math.abs(c.dif)) + ' ' + c.moneda) + '</b>' +
+            '<small>Se facturan ' + escapeHTML(mon(c.acumulado)) + ' y el total de la OC es ' + escapeHTML(mon(c.total)) + ' (' + escapeHTML(proveedor) + '). Se descuenta del saldo a favor con el proveedor.</small>';
         }
         if (c.hayDiferencia) {
           var nota = ((document.getElementById('facturaNotaDiferencia') || {}).value || '').trim();
-          if (nota.length < MIN_NOTA_DIFERENCIA_FACTURA) return 'La factura no coincide con el total de la OC (' + (c.falta ? 'saldo a favor' : 'saldo en contra') + ' de ' + mon(Math.abs(c.dif)) + '). Escribe la nota de la diferencia (mínimo ' + MIN_NOTA_DIFERENCIA_FACTURA + ' caracteres).';
+          if (nota.length < MIN_NOTA_DIFERENCIA_FACTURA) return 'Con esta factura lo facturado (' + mon(c.acumulado) + ') pasa el total de la OC (' + mon(c.total) + ') por ' + mon(Math.abs(c.dif)) + '. Escribe la justificación (mínimo ' + MIN_NOTA_DIFERENCIA_FACTURA + ' caracteres).';
         }
         return '';
       };
@@ -24235,17 +24278,9 @@
         // en contra) se registra con su nota obligatoria.
         var esperado = montoEsperadoFacturaOC(oc);
         var calcDif = calculoDiferenciaFacturaOC();
-        // 30/11/2026 (18:51): la factura se guarda SIEMPRE con el monto
-        // capturado. Si con ella la suma pasa el total de la OC, solo se
-        // pide confirmar (el monto no se cambia).
-        if (calcDif && calcDif.pasaTotal && !calcDif.excede) {
-          var monAj = function(v) { return formatoMoneda(v, calcDif.moneda) + ' ' + calcDif.moneda; };
-          if (!confirm('Con esta factura lo facturado (' + monAj(calcDif.acumulado) + ') pasa el total de la OC (' + monAj(calcDif.total) + ') por ' +
-              monAj(calcDif.acumulado - calcDif.total) + '.\n\n¿Guardar la factura por ' + monAj(calcDif.monto) + ' tal como está?')) {
-            if (msg) msg.innerHTML = '<div class="alert">La factura no se guardó. Revisa el monto.</div>';
-            return;
-          }
-        }
+        // 30/11/2026: la factura se guarda SIEMPRE con el monto capturado.
+        // Si con ella la suma pasa el total de la OC, se pide la
+        // justificación (abajo) y la diferencia queda en la factura.
         var errorDif = window.actualizarDiferenciaFacturaOC();
         if (errorDif) {
           if (msg) msg.innerHTML = '<div class="alert">❌ ' + escapeHTML(errorDif) + '</div>';
@@ -24282,7 +24317,7 @@
           var facturaGuardada = (data && data[0]) || nuevaFactura;
           ocConclusionPendiente.facturas.push(facturaGuardada);
           // La Bandeja oculta "📄 Factura" en cuanto las facturas cubren la OC.
-          if (facturasPorOC) facturasPorOC[oc.id] = ocConclusionPendiente.facturas.map(function(f) { return { oc_id: oc.id, monto: f.monto, diferencia: f.diferencia, complemento_pago_url: f.complemento_pago_url || null }; });
+          if (facturasPorOC) facturasPorOC[oc.id] = ocConclusionPendiente.facturas.map(function(f) { return { oc_id: oc.id, monto: f.monto, diferencia: f.diferencia, nota_diferencia: f.nota_diferencia || null, complemento_pago_url: f.complemento_pago_url || null }; });
 
           // Compatibilidad: la última factura comprobada también se
           // refleja en la propia OC (uuidfactura/montofactura/factura_url).
@@ -24316,9 +24351,10 @@
             errorUpdOC = (await supabase.from('ordenes').update(updatesOC).eq('id', oc.id)).error;
           }
           Object.assign(oc, updatesOC);
-          // La fila de la OC (estado, UUID y botón Factura) se actualiza al
-          // momento, sin esperar la recarga automática (30/11/2026).
+          // La fila de la OC (estado, UUID y botón Factura) y el saldo con el
+          // proveedor se actualizan al momento (30/11/2026).
           try { render(); } catch (eRender) {}
+          pintarSaldoProveedor('facturaSaldoProveedor', oc);
 
           // El complemento de pago de la OC lo sube el mismo responsable
           // (quien sube la factura): ya no se solicita por Telegram a DMHS,
@@ -24667,7 +24703,6 @@
           return alert('⚠️ La OC todavía tiene ' + formatoMoneda(mPend.pendiente, mPend.moneda) + ' ' + mPend.moneda + ' por pagar. No se puede concluir sin el pago completo.');
         }
         if (!oc.uuidfactura) return alert('Aún no se ha registrado ninguna factura para esta OC.');
-        if (!ocComplementoListo(oc)) return alert('⚠️ Todavía no se ha subido el complemento de pago de la(s) factura(s) PPD de esta OC. El responsable de la OC debe subirlo antes ("💰 Complemento Pago").');
 
         ocConclusionPendiente = { oc: oc, facturas: [] };
         try {
@@ -24679,6 +24714,16 @@
 
         var codigoEl = document.getElementById('concluirOCCodigo');
         if (codigoEl) codigoEl.textContent = '— ' + (oc.codigo || ('OC-' + oc.id));
+        // Sin complemento de pago: se puede concluir con justificación (30/11/2026).
+        var sinComplCont = document.getElementById('concluirOCSinComplemento');
+        var justComplInput = document.getElementById('concluirOCJustificacionComplemento');
+        if (justComplInput) justComplInput.value = '';
+        if (sinComplCont) {
+          var faltanCompl = ocComplementoListo(oc) ? 0 : (ocConclusionPendiente.facturas.filter(function(f) { return facturaRequiereComplemento(f) && !f.complemento_pago_url; }).length || 1);
+          sinComplCont.classList.toggle('hidden', !faltanCompl);
+          var textoSinCompl = document.getElementById('concluirOCSinComplementoTexto');
+          if (textoSinCompl) textoSinCompl.textContent = faltanCompl ? '⚠️ Falta el complemento de pago de ' + faltanCompl + ' factura(s) PPD. Para concluir sin él, escribe la justificación (queda en la bitácora de la OC).' : '';
+        }
 
         var sumaActual = sumaFacturasOC();
 
@@ -24764,9 +24809,13 @@
           return;
         }
         var oc = ocConclusionPendiente.oc;
+        var justificacionSinComplemento = '';
         if (!ocComplementoListo(oc)) {
-          alert('⚠️ Todavía no se ha subido el complemento de pago de la(s) factura(s) PPD de esta OC. El responsable de la OC debe subirlo antes de poder concluir.');
-          return;
+          justificacionSinComplemento = ((document.getElementById('concluirOCJustificacionComplemento') || {}).value || '').trim();
+          if (justificacionSinComplemento.length < MIN_NOTA_DIFERENCIA_FACTURA) {
+            alert('⚠️ Falta el complemento de pago de la(s) factura(s) PPD de esta OC. Para concluir sin él escribe la justificación (mínimo ' + MIN_NOTA_DIFERENCIA_FACTURA + ' caracteres).');
+            return;
+          }
         }
 
         // Desde el 28/11/2026, con cualquier tipo de factura (antes solo se
@@ -24805,6 +24854,10 @@
           // OC que aún no tienen la marca (pagadas antes de ese cambio)
           // entran aquí, al concluirse.
           await registrarEntradaInventarioOC(oc, 'Entrada por conclusión de OC');
+          if (justificacionSinComplemento) {
+            await registrarBitacoraOC(oc, 'MODIFICADA', Number(oc.montototal) || 0, Number(oc.montototal) || 0,
+              'Concluida sin complemento de pago por ' + (actual.usuario || actual.u || '') + '. Justificación: ' + justificacionSinComplemento);
+          }
 
           ocConclusionPendiente = null;
           facturaArchivoPendiente = null;
@@ -31150,7 +31203,8 @@
               }
               // Concluir la OC es exclusivo de Contabilidad/Administrador, y solo hasta que el responsable subió el complemento de pago (o no se requiere).
               // Y solo con el pago completo y facturas que sumen el total de la OC (28/11/2026).
-              if ((rol === 'Contabilidad' || rol === 'Administrador') && o.estadopago === 'PAGADA' && o.estado !== 'CONCLUIDA' && o.uuidfactura && ocComplementoListo(o) && ocListaParaConcluir(o)) {
+              // Contabilidad puede concluir sin complemento con justificación (30/11/2026).
+              if ((rol === 'Contabilidad' || rol === 'Administrador') && o.estadopago === 'PAGADA' && o.estado !== 'CONCLUIDA' && o.uuidfactura && ocListaParaConcluir(o)) {
                 acciones += '<button class="btn-success" onclick="window.abrirConcluirOC(' + idxOriginal + ')">🏁 Concluir</button>';
               }
 
