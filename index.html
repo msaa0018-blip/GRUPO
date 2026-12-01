@@ -32370,6 +32370,25 @@
         sel.setAttribute('data-proyecto-actual', oc.sin_proyecto ? '__sin__' : (actualP && !actualP.virtual ? String(actualP.id) : '__actual__'));
         window.actualizarInfoProyectoEditarOC();
       }
+      // OC autorizada que el Director no ha visto (autorización automática por
+      // la regla del 60/40: sin aviso al Director) y sin ningún pago. Si se
+      // deja sin proyecto, o pasa a un proyecto cuyo límite rebasa, regresa
+      // a PENDIENTE DIRECTOR (decisión del usuario, 01/12/2026).
+      function ocAutorizadaSinVistoBuenoDirector(oc) {
+        if (!oc || oc.estado !== 'AUTORIZADA' || oc.estadopago === 'PAGADA' || oc.telegram_message_id) return false;
+        if ((Number(oc.monto_pagado) || 0) > 0) return false;
+        if (Array.isArray(oc.pagos) && oc.pagos.length) return false;
+        try { if (montosPagoOC(oc).pagado > 0) return false; } catch (e) {}
+        return true;
+      }
+      // Misma regla que al aprobar el Jefe: por sí sola pasa el límite, o lo
+      // ya autorizado y pagado más esta OC lo alcanza o lo pasa.
+      function ocExcedeLimiteProyecto(oc, p) {
+        if (!p) return false;
+        var lim = limiteProyecto(p);
+        var monto = montoOCEnMonedaProyecto(oc, p);
+        return monto > lim || (comprometidoProyectoMoneda(p.nombre, oc.id) + monto) >= lim;
+      }
       // Monto de la OC en la moneda del proyecto (mismo criterio que el aviso al Director).
       function montoOCEnMonedaProyecto(oc, p) {
         var monto = Number(oc.montomxn) || 0;
@@ -32394,7 +32413,8 @@
           var lineasSP = [gris('La OC queda sin proyecto en ' + escapeHTML(pAnt ? etiquetaEmpresaDeptoProyecto(pAnt) : ((oc.empresa || '') + ' / ' + (oc.departamento || ''))) +
             ' (la empresa y el departamento del proyecto actual). Escribe abajo el nombre del proyecto de la OC sin proyecto; su gasto deja de contar en ' + escapeHTML(oc.proyecto || 'el proyecto actual') + '.')];
           if (oc.estadopago === 'PAGADA') lineasSP.push(rojo('La OC ya está pagada: al dejarla sin proyecto no se registra un proyecto nuevo con su gasto.'));
-          else if (yaAutorizada) lineasSP.push(gris('La OC ya está autorizada: no regresa al Director.'));
+          else if (ocAutorizadaSinVistoBuenoDirector(oc)) lineasSP.push(rojo('La OC se autorizó en automático y no tiene pagos: al guardar regresa a PENDIENTE DIRECTOR y se le manda el aviso al Director General para que autorice el pago.'));
+          else if (yaAutorizada) lineasSP.push(gris('La OC ya está autorizada (con aviso al Director o con pagos): no regresa al Director.'));
           else lineasSP.push(gris('Al aprobarla el Jefe pasa al Director General para autorizar el pago (no aplica la regla del 60/40).'));
           info.innerHTML = lineasSP.join('');
           return;
@@ -32421,9 +32441,10 @@
           var pDeEstaOC = (proyectos || []).find(function(x) { return x.origen_oc && x.origen_oc === oc.codigo; });
           if (pDeEstaOC && pDeEstaOC.id !== p.id) lineas.push(rojo('El proyecto ' + escapeHTML(pDeEstaOC.nombre) + ', que se registró al pagarse esta OC, se queda en Proyectos sin esta OC.'));
         }
-        if (esOtro && lim > 0 && comprometido + montoOC > lim) {
-          lineas.push(rojo('Con esta OC el proyecto pasa su límite (' + formatoMoneda(comprometido + montoOC, mon) + ' de ' + formatoMoneda(lim, mon) + ').' +
-            (cuenta ? ' La OC ya está autorizada: no regresa al Director.' : ' Al aprobarla el Jefe se revisa la regla del ' + obtenerPorcentajeLimite(p) + '/' + (100 - obtenerPorcentajeLimite(p)) + ' con este proyecto.')));
+        if (esOtro && ocExcedeLimiteProyecto(oc, p)) {
+          lineas.push(rojo('Con esta OC el proyecto alcanza o pasa su límite (' + formatoMoneda(comprometido + montoOC, mon) + ' de ' + formatoMoneda(lim, mon) + ').' +
+            (ocAutorizadaSinVistoBuenoDirector(oc) ? ' La OC se autorizó en automático y no tiene pagos: al guardar regresa a PENDIENTE DIRECTOR y se le manda el aviso al Director General.'
+              : (cuenta ? ' La OC ya está autorizada (con aviso al Director o con pagos): no regresa al Director.' : ' Al aprobarla el Jefe se revisa la regla del ' + obtenerPorcentajeLimite(p) + '/' + (100 - obtenerPorcentajeLimite(p)) + ' con este proyecto.'))));
         }
         info.innerHTML = lineas.join('');
       };
@@ -32795,6 +32816,11 @@
             productosNuevos.forEach(function(pn) { if (pn.proyecto && normalizar(pn.proyecto) === normalizar(oc.proyecto)) pn.proyecto = proyectoCambioOC.nombre; });
           }
         }
+        var regresaDirectorOC = false;
+        if (ocAutorizadaSinVistoBuenoDirector(oc)) {
+          if (aSinProyectoOC) regresaDirectorOC = true;
+          else if (proyectoCambioOC && ocExcedeLimiteProyecto(oc, proyectoCambioOC)) regresaDirectorOC = true;
+        }
         var justificacionEdicionOC = ((document.getElementById('editarJustificacionOC') || {}).value || '').trim();
         if (!justificacionEdicionOC) {
           if (msg) msg.innerHTML = '<div class="alert">❌ Escribe la justificación de la modificación.</div>';
@@ -32830,6 +32856,14 @@
             if (oc.sin_proyecto) { updates.sin_proyecto = false; updates.empresa = null; updates.departamento = null; }
             if (codigoCambioProyOC) updates.codigo = codigoCambioProyOC;
           }
+          if (regresaDirectorOC) {
+            // Regresa a PENDIENTE DIRECTOR; se marca "aviso en curso" para que
+            // otra sesión no lo duplique (ver enviarAvisoDirectorOC).
+            updates.estado = 'PENDIENTE_DIRECTOR';
+            updates.fechaaprobaciondirector = null;
+            updates.nombredirector = null;
+            updates.notificacion_enviada = true;
+          }
           if (aSinProyectoOC) {
             updates.proyecto = aSinProyectoOC.nombre;
             updates.sin_proyecto = true;
@@ -32860,8 +32894,9 @@
             var nomAntes = oc.sin_proyecto ? 'SIN PROYECTO (' + (oc.proyecto || '') + ')' : (oc.proyecto || 'SIN PROYECTO');
             var nomDespues = proyectoCambioOC ? proyectoCambioOC.nombre : 'SIN PROYECTO (' + aSinProyectoOC.nombre + ')';
             textoFechaBitacora += ' [PROYECTO: ' + nomAntes + ' -> ' + nomDespues + (updates.codigo ? '; FOLIO: ' + codigoAnteriorOC + ' -> ' + updates.codigo : '') + ']';
-            ['proyecto', 'cliente', 'sin_proyecto', 'empresa', 'departamento'].forEach(function(k) { if (k in updates) oc[k] = updates[k]; });
+            ['proyecto', 'cliente', 'sin_proyecto', 'empresa', 'departamento', 'estado', 'fechaaprobaciondirector', 'nombredirector', 'notificacion_enviada'].forEach(function(k) { if (k in updates) oc[k] = updates[k]; });
             if (updates.codigo) oc.codigo = updates.codigo;
+            if (regresaDirectorOC) textoFechaBitacora += ' [REGRESA A PENDIENTE DIRECTOR: estaba autorizada en automático y sin pagos; ' + (aSinProyectoOC ? 'queda sin proyecto' : 'pasa el límite del proyecto') + ']';
           }
           await registrarBitacoraOC(oc, 'MODIFICADA', montoAntesEdicionOC, nuevoTotal, justificacionEdicionOC + textoFechaBitacora);
 
@@ -32884,10 +32919,21 @@
           if (cambioFechaPagoOC) oc.fechapago = nuevaFechaPagoOC;
           if (cambioNotasOC) oc.motivo = nuevasNotasOC || null;
 
+          // Aviso al Director cuando la OC regresa a PENDIENTE DIRECTOR.
+          var lineaRegresoDirector = '';
+          if (regresaDirectorOC) {
+            var idAvisoRegreso = null;
+            try {
+              var mensajeRegreso = await mensajeDirectorPendienteOC(oc);
+              if (mensajeRegreso) idAvisoRegreso = await enviarAvisoDirectorOC(oc, mensajeRegreso);
+            } catch (eAv) { console.error('No se pudo avisar al Director:', eAv); }
+            lineaRegresoDirector = '\n\n↩️ La OC regresó a PENDIENTE DIRECTOR: el Director General debe autorizar el pago.' + lineaAvisoDirectorTelegram(idAvisoRegreso);
+          }
+
           window.cerrarEditarProductosOC();
           render();
           alert('✅ OC actualizada' + (proyectoCambioOC ? ' — proyecto: ' + proyectoCambioOC.nombre : '') + (aSinProyectoOC ? ' — sin proyecto: ' + aSinProyectoOC.nombre : '') +
-            ((proyectoCambioOC || aSinProyectoOC) && updates.codigo ? ' (nuevo folio: ' + updates.codigo + ')' : '') + (cambioFechaPagoOC ? ' (nueva fecha de pago: ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ')' : '') + (cambioNotasOC ? (nuevasNotasOC ? ' — notas guardadas' : ' — notas eliminadas') : '') + (inventarioAjustado ? ' e inventario ajustado automáticamente.' : '.'));
+            ((proyectoCambioOC || aSinProyectoOC) && updates.codigo ? ' (nuevo folio: ' + updates.codigo + ')' : '') + (cambioFechaPagoOC ? ' (nueva fecha de pago: ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ')' : '') + (cambioNotasOC ? (nuevasNotasOC ? ' — notas guardadas' : ' — notas eliminadas') : '') + (inventarioAjustado ? ' e inventario ajustado automáticamente.' : '.') + lineaRegresoDirector);
         } catch (e) {
           console.error('Error guardando edición de productos de la OC:', e);
           if (msg) msg.innerHTML = '<div class="alert">❌ No se pudo guardar: ' + escapeHTML(e.message) + '</div>';
