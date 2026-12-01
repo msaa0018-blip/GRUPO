@@ -24114,7 +24114,11 @@
           oc: oc, moneda: esperado.moneda, total: total, previa: previa, monto: monto, tipo: tipo, ultima: ultima,
           acumulado: acumulado, dif: dif, falta: falta, sobra: sobra, cierra: cierra,
           restante: redondearMontoPago(Math.max(total - previa, 0)),
-          excede: monto > 0 && sobra,
+          // 30/11/2026 (18:51): mientras falte algo por facturar, la factura
+          // se guarda con su monto real aunque la suma pase el total; solo
+          // se bloquea si ya no faltaba nada.
+          pasaTotal: monto > 0 && sobra,
+          excede: monto > 0 && sobra && (total - previa) <= TOLERANCIA_MONTO_FACTURA,
           hayDiferencia: false
         };
       }
@@ -24129,7 +24133,8 @@
           resumen.classList.toggle('error', !!c.excede);
           resumen.textContent = 'Total de la OC: ' + mon(c.total) + (c.previa > 0 ? ' · Facturado antes: ' + mon(c.previa) : '') +
             ' · Falta por facturar: ' + mon(c.restante) +
-            (c.monto > 0 ? ' · Con esta factura: ' + mon(c.acumulado) + (c.excede ? '' : (c.falta ? ' (faltarán ' + mon(c.total - c.acumulado) + ')' : ' (completa el total)')) : '');
+            (c.monto > 0 ? ' · Con esta factura: ' + mon(c.acumulado) + (c.excede ? '' : (c.falta ? ' (faltarán ' + mon(c.total - c.acumulado) + ')' :
+              (c.pasaTotal ? ' (completa el total y lo pasa por ' + mon(c.acumulado - c.total) + ')' : ' (completa el total)'))) : '');
         }
         // Botón para capturar de un toque lo que falta por facturar (30/11/2026).
         var btnPendiente = document.getElementById('facturaUsarPendienteBtn');
@@ -24230,18 +24235,15 @@
         // en contra) se registra con su nota obligatoria.
         var esperado = montoEsperadoFacturaOC(oc);
         var calcDif = calculoDiferenciaFacturaOC();
-        // 30/11/2026: si la factura pasa lo que falta por facturar, se puede
-        // guardar con el monto pendiente (queda anotado el monto de la
-        // factura en su nota).
-        var notaMontoAjustado = '';
-        if (calcDif && calcDif.excede && calcDif.restante > 0) {
+        // 30/11/2026 (18:51): la factura se guarda SIEMPRE con el monto
+        // capturado. Si con ella la suma pasa el total de la OC, solo se
+        // pide confirmar (el monto no se cambia).
+        if (calcDif && calcDif.pasaTotal && !calcDif.excede) {
           var monAj = function(v) { return formatoMoneda(v, calcDif.moneda) + ' ' + calcDif.moneda; };
-          if (confirm('La factura es por ' + monAj(calcDif.monto) + ', pero a la OC solo le faltan ' + monAj(calcDif.restante) + ' por facturar.\n\n' +
-              '¿Guardar esta factura por ' + monAj(calcDif.restante) + ' (lo pendiente por facturar)?')) {
-            notaMontoAjustado = 'Factura por ' + monAj(calcDif.monto) + '; se registro ' + monAj(calcDif.restante) + ', lo pendiente por facturar de la OC.';
-            monto = calcDif.restante;
-            document.getElementById('facturaMontoInput').value = calcDif.restante.toFixed(2);
-            calcDif = calculoDiferenciaFacturaOC();
+          if (!confirm('Con esta factura lo facturado (' + monAj(calcDif.acumulado) + ') pasa el total de la OC (' + monAj(calcDif.total) + ') por ' +
+              monAj(calcDif.acumulado - calcDif.total) + '.\n\n¿Guardar la factura por ' + monAj(calcDif.monto) + ' tal como está?')) {
+            if (msg) msg.innerHTML = '<div class="alert">La factura no se guardó. Revisa el monto.</div>';
+            return;
           }
         }
         var errorDif = window.actualizarDiferenciaFacturaOC();
@@ -24265,7 +24267,6 @@
             usuario: actual ? actual.u : '',
             fecha: new Date().toISOString()
           };
-          if (notaMontoAjustado) nuevaFactura.nota = (nuevaFactura.nota ? nuevaFactura.nota + ' | ' : '') + notaMontoAjustado;
           // Factura que cierra la OC con diferencia (saldo a favor o en contra).
           if (calcDif && calcDif.hayDiferencia) {
             nuevaFactura.diferencia = calcDif.dif;
@@ -24315,8 +24316,9 @@
             errorUpdOC = (await supabase.from('ordenes').update(updatesOC).eq('id', oc.id)).error;
           }
           Object.assign(oc, updatesOC);
-          // La fila de la OC muestra la diferencia (verde o roja) al momento.
-          if (updatesOC.diferencia_factura !== undefined) { try { render(); } catch (eRender) {} }
+          // La fila de la OC (estado, UUID y botón Factura) se actualiza al
+          // momento, sin esperar la recarga automática (30/11/2026).
+          try { render(); } catch (eRender) {}
 
           // El complemento de pago de la OC lo sube el mismo responsable
           // (quien sube la factura): ya no se solicita por Telegram a DMHS,
