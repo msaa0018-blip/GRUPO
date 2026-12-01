@@ -7454,6 +7454,16 @@
             ℹ️ Solo el Administrador puede cambiar las condiciones comerciales de una OC ya creada, sin importar qué usuario la haya generado.
           </p>
         </div>
+        <div class="grupo-formulario hidden" id="grupoEditarProyectoOC">
+          <div class="flex">
+            <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Proyecto:</label>
+            <select id="editarProyectoOC" style="flex:1.5;" onchange="window.actualizarInfoProyectoEditarOC()"></select>
+          </div>
+          <div id="infoEditarProyectoOC" style="margin:6px 0 0;font-size:12px;"></div>
+          <p style="margin:4px 0 0;font-size:12px;color:var(--gray-600);">
+            ℹ️ Solo el Administrador puede cambiar el proyecto de una OC ya creada: ligarla a otro proyecto, ligar a un proyecto una OC sin proyecto o dejarla sin proyecto. En el folio se cambia el tramo del proyecto (y el de empresa, departamento y cliente si cambian) y el cambio queda en la bitácora con la justificación.
+          </p>
+        </div>
         <div class="grupo-formulario hidden" id="grupoEditarNombreProyectoOC">
           <div class="flex">
             <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Nombre del proyecto (OC sin proyecto):</label>
@@ -32326,6 +32336,98 @@
 
       // enfocarNotas: se abrió desde "📝 Notas de la OC" (menú de opciones);
       // se lleva al campo de notas y se propone la justificación.
+      // ===== CAMBIAR EL PROYECTO DE UNA OC (Administrador, 01/12/2026) =====
+      function etiquetaEmpresaDeptoProyecto(p) {
+        var emp = getAbreviaturaEmpresa(p.empresa) || p.empresa || '';
+        var dep = getAbreviaturaDepartamento(p.departamento, p.empresa) || p.departamento || '';
+        return emp + (dep && dep !== emp ? ' / ' + dep : '');
+      }
+      function llenarSelectorProyectoEditarOC(oc) {
+        var sel = document.getElementById('editarProyectoOC');
+        if (!sel) return;
+        var actualP = oc.sin_proyecto ? null : proyectoDeOC(oc);
+        var lista = (proyectos || []).filter(function(p) { return p && p.nombre; }).slice().sort(function(a, b) {
+          return etiquetaEmpresaDeptoProyecto(a).localeCompare(etiquetaEmpresaDeptoProyecto(b), 'es') || String(a.nombre).localeCompare(String(b.nombre), 'es');
+        });
+        var grupos = {}, orden = [];
+        lista.forEach(function(p) {
+          var g = etiquetaEmpresaDeptoProyecto(p) || 'SIN EMPRESA';
+          if (!grupos[g]) { grupos[g] = []; orden.push(g); }
+          grupos[g].push(p);
+        });
+        var html = '<option value="__sin__"' + (oc.sin_proyecto ? ' selected' : '') + '>— Sin proyecto (autorización directa del Director)' + (oc.sin_proyecto ? ' (actual)' : '') + ' —</option>';
+        if (!oc.sin_proyecto && (!actualP || actualP.virtual)) {
+          html += '<option value="__actual__" selected>' + escapeHTML((oc.proyecto || 'SIN PROYECTO') + ' (actual, no está en Proyectos)') + '</option>';
+        }
+        orden.forEach(function(g) {
+          html += '<optgroup label="' + escapeHTML(g) + '">' + grupos[g].map(function(p) {
+            var esActual = actualP && !actualP.virtual && p.id === actualP.id;
+            var deEstaOC = oc.sin_proyecto && p.origen_oc && p.origen_oc === oc.codigo;
+            return '<option value="' + escapeHTML(String(p.id)) + '"' + (esActual ? ' selected' : '') + '>' + escapeHTML(p.nombre + (esActual ? ' (actual)' : '') + (deEstaOC ? ' (registrado al pagarse esta OC)' : '')) + '</option>';
+          }).join('') + '</optgroup>';
+        });
+        sel.innerHTML = html;
+        sel.setAttribute('data-proyecto-actual', oc.sin_proyecto ? '__sin__' : (actualP && !actualP.virtual ? String(actualP.id) : '__actual__'));
+        window.actualizarInfoProyectoEditarOC();
+      }
+      // Monto de la OC en la moneda del proyecto (mismo criterio que el aviso al Director).
+      function montoOCEnMonedaProyecto(oc, p) {
+        var monto = Number(oc.montomxn) || 0;
+        if (p && p.moneda === 'USD') monto = oc.paridadinicial ? monto / oc.paridadinicial : monto / 20;
+        return monto;
+      }
+      window.actualizarInfoProyectoEditarOC = function() {
+        var sel = document.getElementById('editarProyectoOC');
+        var info = document.getElementById('infoEditarProyectoOC');
+        if (!sel || !info) return;
+        var oc = editandoOCIndex !== null ? ordenes[editandoOCIndex] : null;
+        if (!oc) { info.innerHTML = ''; return; }
+        var valor = sel.value;
+        var grupoNom = document.getElementById('grupoEditarNombreProyectoOC');
+        if (grupoNom) grupoNom.classList.toggle('hidden', valor !== '__sin__');
+        var rojo = function(t) { return '<div style="color:var(--danger,#c0392b);">⚠️ ' + t + '</div>'; };
+        var gris = function(t) { return '<div style="color:var(--gray-600);">' + t + '</div>'; };
+        var yaAutorizada = oc.estado !== 'CANCELADA' && (oc.estadopago === 'PAGADA' || oc.estado === 'AUTORIZADA' || oc.estado === 'CONCLUIDA');
+        if (valor === '__sin__') {
+          if (oc.sin_proyecto) { info.innerHTML = ''; return; }
+          var pAnt = proyectoDeOC(oc);
+          var lineasSP = [gris('La OC queda sin proyecto en ' + escapeHTML(pAnt ? etiquetaEmpresaDeptoProyecto(pAnt) : ((oc.empresa || '') + ' / ' + (oc.departamento || ''))) +
+            ' (la empresa y el departamento del proyecto actual). Escribe abajo el nombre del proyecto de la OC sin proyecto; su gasto deja de contar en ' + escapeHTML(oc.proyecto || 'el proyecto actual') + '.')];
+          if (oc.estadopago === 'PAGADA') lineasSP.push(rojo('La OC ya está pagada: al dejarla sin proyecto no se registra un proyecto nuevo con su gasto.'));
+          else if (yaAutorizada) lineasSP.push(gris('La OC ya está autorizada: no regresa al Director.'));
+          else lineasSP.push(gris('Al aprobarla el Jefe pasa al Director General para autorizar el pago (no aplica la regla del 60/40).'));
+          info.innerHTML = lineasSP.join('');
+          return;
+        }
+        if (!valor || valor === '__actual__') { info.innerHTML = ''; return; }
+        var p = (proyectos || []).find(function(x) { return String(x.id) === valor; });
+        if (!p) { info.innerHTML = ''; return; }
+        var actualP = oc.sin_proyecto ? proyectoDeOC(Object.assign({}, oc, { proyecto: null })) : proyectoDeOC(oc);
+        var mon = p.moneda || 'MXN';
+        var lim = limiteProyecto(p);
+        var comprometido = comprometidoProyectoMoneda(p.nombre, oc.id);
+        var montoOC = montoOCEnMonedaProyecto(oc, p);
+        var cuenta = oc.estado !== 'CANCELADA' && (oc.estadopago === 'PAGADA' || oc.estado === 'AUTORIZADA' || oc.estado === 'CONCLUIDA');
+        var lineas = ['<div style="color:var(--gray-600);">' + escapeHTML(etiquetaEmpresaDeptoProyecto(p)) + (p.cliente ? ' · Cliente: ' + escapeHTML(p.cliente) : '') +
+          ' · Presupuesto ' + formatoMoneda(Number(p.presupuesto) || 0, mon) + ' · Límite (' + obtenerPorcentajeLimite(p) + '%) ' + formatoMoneda(lim, mon) +
+          ' · Autorizado y pagado sin esta OC ' + formatoMoneda(comprometido, mon) + ' · Esta OC ' + formatoMoneda(montoOC, mon) + '</div>'];
+        var esOtro = oc.sin_proyecto || !actualP || actualP.virtual || p.id !== actualP.id;
+        if (esOtro && actualP && (normalizar(actualP.empresa) !== normalizar(p.empresa) || normalizar(actualP.departamento) !== normalizar(p.departamento))) {
+          lineas.push(rojo('Es de otra empresa o departamento (' + escapeHTML(etiquetaEmpresaDeptoProyecto(p)) + '): la OC pasa a ese departamento (su Bandeja y su Jefe).'));
+        }
+        if (oc.sin_proyecto) {
+          lineas.push(gris('La OC deja de ser sin proyecto y se rige por la regla del ' + obtenerPorcentajeLimite(p) + '/' + (100 - obtenerPorcentajeLimite(p)) + ' de este proyecto' +
+            (cuenta ? ' (ya está autorizada: no regresa al Director).' : (oc.estado === 'PENDIENTE_DIRECTOR' ? ' (ya está en espera del Director: la autoriza él).' : '.'))));
+          var pDeEstaOC = (proyectos || []).find(function(x) { return x.origen_oc && x.origen_oc === oc.codigo; });
+          if (pDeEstaOC && pDeEstaOC.id !== p.id) lineas.push(rojo('El proyecto ' + escapeHTML(pDeEstaOC.nombre) + ', que se registró al pagarse esta OC, se queda en Proyectos sin esta OC.'));
+        }
+        if (esOtro && lim > 0 && comprometido + montoOC > lim) {
+          lineas.push(rojo('Con esta OC el proyecto pasa su límite (' + formatoMoneda(comprometido + montoOC, mon) + ' de ' + formatoMoneda(lim, mon) + ').' +
+            (cuenta ? ' La OC ya está autorizada: no regresa al Director.' : ' Al aprobarla el Jefe se revisa la regla del ' + obtenerPorcentajeLimite(p) + '/' + (100 - obtenerPorcentajeLimite(p)) + ' con este proyecto.')));
+        }
+        info.innerHTML = lineas.join('');
+      };
+
       window.editarOC = function(index, enfocarNotas) {
         if (!actual || actual.rol !== 'Administrador') {
           return alert('⚠️ Solo el Administrador puede editar los productos de una OC.');
@@ -32349,13 +32451,19 @@
         // aquí sin importar quién haya generado la OC originalmente.
         var selectCondicionesEditarOC = document.getElementById('editarCondicionesComercialesOC');
         if (selectCondicionesEditarOC) selectCondicionesEditarOC.value = oc.condicionpago || '';
-        var grupoNomProyOC = document.getElementById('grupoEditarNombreProyectoOC');
+        // Proyecto de la OC (01/12/2026): el Administrador lo puede cambiar
+        // en OC ligadas a proyecto (las OC sin proyecto conservan su campo
+        // de nombre, abajo).
+        var grupoProyEd = document.getElementById('grupoEditarProyectoOC');
+        if (grupoProyEd) grupoProyEd.classList.remove('hidden');
         var inputNomProyOC = document.getElementById('editarNombreProyectoOC');
-        if (grupoNomProyOC) grupoNomProyOC.classList.toggle('hidden', !oc.sin_proyecto);
         if (inputNomProyOC) {
           var nomActual = String(oc.proyecto || '').trim();
-          inputNomProyOC.value = (nomActual && normalizar(nomActual) !== normalizar(NOMBRE_OC_SIN_PROYECTO)) ? nomActual : '';
+          inputNomProyOC.value = (oc.sin_proyecto && nomActual && normalizar(nomActual) !== normalizar(NOMBRE_OC_SIN_PROYECTO)) ? nomActual : '';
         }
+        // Lista de proyectos (con "Sin proyecto"); muestra u oculta el campo
+        // del nombre de la OC sin proyecto según lo elegido.
+        llenarSelectorProyectoEditarOC(oc);
         var inputFechaPagoEditarOC = document.getElementById('editarFechaPagoOC');
         if (inputFechaPagoEditarOC) inputFechaPagoEditarOC.value = oc.fechapago ? String(oc.fechapago).slice(0, 10) : '';
         var inputFechaPago2EditarOC = document.getElementById('editarFechaPago2OC');
@@ -32606,7 +32714,10 @@
         // Nombre del proyecto de una OC sin proyecto (solo Administrador):
         // se guarda en la OC y se cambia el tramo del proyecto en su folio.
         var nuevoNombreProyOC = null, nuevoCodigoOC = null, codigoAnteriorOC = oc.codigo;
-        if (oc.sin_proyecto) {
+        var selProyGuardar = document.getElementById('editarProyectoOC');
+        var valProyGuardar = selProyGuardar ? selProyGuardar.value : (oc.sin_proyecto ? '__sin__' : '__actual__');
+        var quiereSinProyectoOC = valProyGuardar === '__sin__';
+        if (oc.sin_proyecto && quiereSinProyectoOC) {
           var valNomProy = ((document.getElementById('editarNombreProyectoOC') || {}).value || '').trim().toUpperCase();
           var nomPrevio = String(oc.proyecto || '').trim().toUpperCase();
           if (!valNomProy && normalizar(nomPrevio) === normalizar(NOMBRE_OC_SIN_PROYECTO)) valNomProy = '';
@@ -32630,6 +32741,58 @@
               }
               nuevoCodigoOC = candidato;
             }
+          }
+        }
+        // Cambio de proyecto (01/12/2026): ligar a otro proyecto, ligar a un
+        // proyecto una OC sin proyecto, o dejar sin proyecto una OC ligada.
+        var proyectoCambioOC = null, codigoCambioProyOC = null, clienteCambioOC = null, aSinProyectoOC = null;
+        var folioConCambioOC = function(empresaF, deptoF, proyectoF, clienteF) {
+          var partesCodP = String(oc.codigo || '').split('-');
+          if (partesCodP.length !== 9) return null;
+          var muestraCod = generarCodigoOC(empresaF, deptoF, oc.proveedor, proyectoF, clienteF, oc.elaborador, partesCodP[4]).split('-');
+          if (muestraCod.length !== 9) return null;
+          partesCodP[0] = muestraCod[0]; partesCodP[1] = muestraCod[1]; partesCodP[6] = muestraCod[6]; partesCodP[7] = muestraCod[7];
+          var candidatoP = partesCodP.join('-');
+          if (candidatoP !== oc.codigo && ordenes.some(function(o) { return o.id !== oc.id && o.codigo === candidatoP; })) {
+            // Ya hay otra OC con ese folio: se cambia la letra consecutiva.
+            for (var lp = 0; lp < 26; lp++) {
+              partesCodP[4] = String.fromCharCode(65 + lp);
+              candidatoP = partesCodP.join('-');
+              if (!ordenes.some(function(o) { return o.id !== oc.id && o.codigo === candidatoP; })) break;
+            }
+          }
+          return candidatoP !== oc.codigo ? candidatoP : null;
+        };
+        if (!oc.sin_proyecto && quiereSinProyectoOC) {
+          var nomSinProy = ((document.getElementById('editarNombreProyectoOC') || {}).value || '').trim().toUpperCase();
+          if (!nomSinProy) {
+            if (msg) msg.innerHTML = '<div class="alert">❌ Escribe el nombre del proyecto de la OC sin proyecto (ej. EQUIPO_COMPUTO_TI).</div>';
+            return;
+          }
+          if (normalizar(nomSinProy) === normalizar(NOMBRE_OC_SIN_PROYECTO) || proyectos.some(function(p) { return normalizar(p.nombre) === normalizar(nomSinProy); })) {
+            if (msg) msg.innerHTML = '<div class="alert">❌ Ya existe un proyecto llamado "' + escapeHTML(nomSinProy) + '". Usa otro nombre, o elige ese proyecto en la lista.</div>';
+            return;
+          }
+          var pAntSP = proyectoDeOC(oc);
+          var empSP = pAntSP ? pAntSP.empresa : (oc.empresa || '');
+          var depSP = pAntSP ? pAntSP.departamento : (oc.departamento || '');
+          if (!empSP) {
+            if (msg) msg.innerHTML = '<div class="alert">❌ No se encontró la empresa del proyecto actual de la OC; no se puede dejar sin proyecto.</div>';
+            return;
+          }
+          aSinProyectoOC = { nombre: nomSinProy, empresa: empSP, departamento: depSP };
+          clienteCambioOC = empSP;
+          codigoCambioProyOC = folioConCambioOC(empSP, depSP, nomSinProy, empSP);
+          productosNuevos.forEach(function(pn) { if (pn.proyecto && normalizar(pn.proyecto) === normalizar(oc.proyecto)) pn.proyecto = null; });
+        } else if (!quiereSinProyectoOC && valProyGuardar && valProyGuardar !== '__actual__' &&
+                   (oc.sin_proyecto || valProyGuardar !== selProyGuardar.getAttribute('data-proyecto-actual'))) {
+          proyectoCambioOC = (proyectos || []).find(function(p) { return String(p.id) === valProyGuardar; }) || null;
+          if (proyectoCambioOC && !oc.sin_proyecto && normalizar(proyectoCambioOC.nombre) === normalizar(oc.proyecto)) proyectoCambioOC = null;
+          if (proyectoCambioOC) {
+            clienteCambioOC = (proyectoCambioOC.cliente && String(proyectoCambioOC.cliente).trim()) ? proyectoCambioOC.cliente : proyectoCambioOC.empresa;
+            codigoCambioProyOC = folioConCambioOC(proyectoCambioOC.empresa, proyectoCambioOC.departamento, proyectoCambioOC.nombre, clienteCambioOC);
+            // Partidas que estaban asignadas al proyecto anterior (OC multiproyecto anteriores).
+            productosNuevos.forEach(function(pn) { if (pn.proyecto && normalizar(pn.proyecto) === normalizar(oc.proyecto)) pn.proyecto = proyectoCambioOC.nombre; });
           }
         }
         var justificacionEdicionOC = ((document.getElementById('editarJustificacionOC') || {}).value || '').trim();
@@ -32661,6 +32824,20 @@
             updates.proyecto = nuevoNombreProyOC;
             if (nuevoCodigoOC && nuevoCodigoOC !== oc.codigo) updates.codigo = nuevoCodigoOC;
           }
+          if (proyectoCambioOC) {
+            updates.proyecto = proyectoCambioOC.nombre;
+            updates.cliente = clienteCambioOC;
+            if (oc.sin_proyecto) { updates.sin_proyecto = false; updates.empresa = null; updates.departamento = null; }
+            if (codigoCambioProyOC) updates.codigo = codigoCambioProyOC;
+          }
+          if (aSinProyectoOC) {
+            updates.proyecto = aSinProyectoOC.nombre;
+            updates.sin_proyecto = true;
+            updates.empresa = aSinProyectoOC.empresa;
+            updates.departamento = aSinProyectoOC.departamento;
+            updates.cliente = clienteCambioOC;
+            if (codigoCambioProyOC) updates.codigo = codigoCambioProyOC;
+          }
           var { error } = await supabase.from('ordenes').update(updates).eq('id', oc.id);
           if (error) throw error;
           var textoFechaBitacora = cambioFechaPagoOC
@@ -32678,6 +32855,13 @@
               oc.codigo = updates.codigo;
             }
             oc.proyecto = nuevoNombreProyOC;
+          }
+          if (proyectoCambioOC || aSinProyectoOC) {
+            var nomAntes = oc.sin_proyecto ? 'SIN PROYECTO (' + (oc.proyecto || '') + ')' : (oc.proyecto || 'SIN PROYECTO');
+            var nomDespues = proyectoCambioOC ? proyectoCambioOC.nombre : 'SIN PROYECTO (' + aSinProyectoOC.nombre + ')';
+            textoFechaBitacora += ' [PROYECTO: ' + nomAntes + ' -> ' + nomDespues + (updates.codigo ? '; FOLIO: ' + codigoAnteriorOC + ' -> ' + updates.codigo : '') + ']';
+            ['proyecto', 'cliente', 'sin_proyecto', 'empresa', 'departamento'].forEach(function(k) { if (k in updates) oc[k] = updates[k]; });
+            if (updates.codigo) oc.codigo = updates.codigo;
           }
           await registrarBitacoraOC(oc, 'MODIFICADA', montoAntesEdicionOC, nuevoTotal, justificacionEdicionOC + textoFechaBitacora);
 
@@ -32702,7 +32886,8 @@
 
           window.cerrarEditarProductosOC();
           render();
-          alert('✅ OC actualizada' + (cambioFechaPagoOC ? ' (nueva fecha de pago: ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ')' : '') + (cambioNotasOC ? (nuevasNotasOC ? ' — notas guardadas' : ' — notas eliminadas') : '') + (inventarioAjustado ? ' e inventario ajustado automáticamente.' : '.'));
+          alert('✅ OC actualizada' + (proyectoCambioOC ? ' — proyecto: ' + proyectoCambioOC.nombre : '') + (aSinProyectoOC ? ' — sin proyecto: ' + aSinProyectoOC.nombre : '') +
+            ((proyectoCambioOC || aSinProyectoOC) && updates.codigo ? ' (nuevo folio: ' + updates.codigo + ')' : '') + (cambioFechaPagoOC ? ' (nueva fecha de pago: ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ')' : '') + (cambioNotasOC ? (nuevasNotasOC ? ' — notas guardadas' : ' — notas eliminadas') : '') + (inventarioAjustado ? ' e inventario ajustado automáticamente.' : '.'));
         } catch (e) {
           console.error('Error guardando edición de productos de la OC:', e);
           if (msg) msg.innerHTML = '<div class="alert">❌ No se pudo guardar: ' + escapeHTML(e.message) + '</div>';
