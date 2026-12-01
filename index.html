@@ -895,6 +895,14 @@
   .pago-oc-monto-badge { display: block; margin-top: 3px; font-size: 11px; font-weight: 500; white-space: nowrap; }
   .concluir-oc-ver-todo { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
   .concluir-oc-ver-todo:empty { display: none; }
+  /* Cargando, por favor espere (30/11/2026) */
+  #cargandoGlobal { position: fixed; inset: 0; z-index: 99990; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .35); cursor: progress; }
+  #cargandoGlobal.activo { display: flex; }
+  #cargandoGlobal .cargando-caja { display: flex; align-items: center; gap: 12px; background: #fff; color: #1e293b; border-radius: 12px; padding: 14px 20px; box-shadow: 0 12px 32px rgba(0, 0, 0, .25); font-weight: 600; font-size: 15px; max-width: 100%; }
+  #cargandoGlobal .cargando-spinner { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 3px solid #cbd5e1; border-top-color: #1d4ed8; animation: cargandoGiro .8s linear infinite; }
+  @keyframes cargandoGiro { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #cargandoGlobal .cargando-spinner { animation-duration: 2.4s; } }
+
   /* Administrador: eliminar comprobantes, facturas y complementos (30/11/2026) */
   .doc-admin-seccion { margin: 4px 0 14px; }
   .doc-admin-seccion h4 { margin: 0 0 6px; font-size: .95rem; }
@@ -5943,6 +5951,7 @@
                 <label style="font-weight:500;">Monto de la factura <span id="facturaMontoLabelMoneda">(misma moneda de la OC)</span> *</label>
                 <input id="facturaMontoInput" type="number" placeholder="Monto" style="width:100%;" oninput="window.actualizarDiferenciaFacturaOC()">
                 <div id="facturaResumenMontos" class="pago-oc-pendiente"></div>
+                <button type="button" id="facturaUsarPendienteBtn" class="btn-imprimir hidden" style="margin-top:6px;" onclick="window.usarMontoPendienteFacturaOC()">Usar lo que falta por facturar</button>
               </div>
               <div class="grupo-formulario">
                 <label style="font-weight:500;">Tipo de factura *</label>
@@ -9677,6 +9686,7 @@
       // ============================================================
       // FUNCIONES DE CARGA DE DATOS
       // ============================================================
+      var usuariosCargadosEn = 0;
       async function cargarUsuarios() {
         try {
           // NOTA SEGURIDAD: ya no se solicita la columna "password". El login real
@@ -9691,6 +9701,7 @@
           usuariosDB = (data || []).map(function(u) {
             return Object.assign({}, u, { rol: rolConPrioridadJefe(u.rol) });
           });
+          usuariosCargadosEn = Date.now();
           console.log('✅ Usuarios cargados desde Supabase:', usuariosDB.length);
           return true;
         } catch (e) {
@@ -10019,29 +10030,31 @@
 
       async function cargarDatos() {
         try {
-          await cargarUsuarios();
-          await cargarEmpresasFiscalesDatos();
-
-          var { data: pData, error: e1 } = await supabase.from('proyectos').select('*');
-          if (e1) throw e1;
-          proyectos = pData || [];
-
-          var { data: oData, error: e2 } = await supabase.from('ordenes').select('*');
-          if (e2) throw e2;
+          // Velocidad (30/11/2026): todas las tablas se piden al mismo tiempo
+          // (antes una tras otra). Los usuarios no se vuelven a pedir si se
+          // acaban de cargar (al iniciar sesión).
+          var resultados = await Promise.all([
+            Date.now() - usuariosCargadosEn < 15000 && usuariosDB && usuariosDB.length ? Promise.resolve(true) : cargarUsuarios(),
+            cargarEmpresasFiscalesDatos(),
+            supabase.from('proyectos').select('*'),
+            supabase.from('ordenes').select('*'),
+            supabase.from('cuentas_cxc').select('*'),
+            supabase.from('ordenes_facturacion').select('*'),
+            cargarFacturasPorOC()
+          ]);
+          var rP = resultados[2], rO = resultados[3], rCXC = resultados[4], rOF = resultados[5];
+          if (rP.error) throw rP.error;
+          if (rO.error) throw rO.error;
+          if (rCXC.error) throw rCXC.error;
+          if (rOF.error) throw rOF.error;
+          proyectos = rP.data || [];
           // Orden fijo por id: la base de datos regresa las filas en otro
           // orden después de cada cambio, y las ventanas que guardan la
           // posición de la OC en esta lista terminaban apuntando a otra OC
           // si la lista se recargaba con la ventana abierta.
-          ordenes = ordenarOCPorId(oData);
-          await cargarFacturasPorOC();
-
-          var { data: cxcData, error: e3 } = await supabase.from('cuentas_cxc').select('*');
-          if (e3) throw e3;
-          cuentasCXC = cxcData || [];
-
-          var { data: ofData, error: e4 } = await supabase.from('ordenes_facturacion').select('*');
-          if (e4) throw e4;
-          ordenesFacturacion = ofData || [];
+          ordenes = ordenarOCPorId(rO.data);
+          cuentasCXC = rCXC.data || [];
+          ordenesFacturacion = rOF.data || [];
 
           console.log('📊 Datos cargados - Proyectos:', proyectos.length, 'OC:', ordenes.length, 'CXC:', cuentasCXC.length, 'OF:', ordenesFacturacion.length);
           return true;
@@ -22500,12 +22513,19 @@
       // tenga Chat ID registrado no recibe nada (solo se avisa en consola)
       // y el pago queda registrado igual. A quien registró el pago no se
       // le envía aviso.
+      // Velocidad (30/11/2026): el Chat ID de cada usuario se guarda unos
+      // minutos para no consultarlo en cada aviso.
+      var cacheChatIdTelegram = {};
       async function obtenerTelegramChatIdUsuario(usuario) {
         if (!usuario) return null;
+        var claveCache = String(usuario).trim().toUpperCase();
+        var enCache = cacheChatIdTelegram[claveCache];
+        if (enCache && Date.now() - enCache.t < (enCache.chatId ? 600000 : 60000)) return enCache.chatId;
         try {
           var { data, error } = await supabase.rpc('obtener_telegram_chat_id', { p_usuario: usuario });
           if (error) throw error;
           var chatId = (data === null || data === undefined) ? '' : String(data).trim();
+          cacheChatIdTelegram[claveCache] = { chatId: chatId || null, t: Date.now() };
           return chatId || null;
         } catch (e) {
           console.error('No se pudo obtener el Chat ID de Telegram de ' + usuario + ':', e);
@@ -22729,6 +22749,30 @@
 
       // destinatario (usuario) y descripcion son para la cola de reenvío:
       // sin destinatario, un aviso que no sale no se guarda para reenviar.
+      // Velocidad (30/11/2026): avisa a varios usuarios al mismo tiempo (antes
+      // uno por uno). Primero obtiene todos los Chat ID y luego envía a cada
+      // chat distinto (misma persona con 2 cuentas = un solo aviso).
+      // enviar(chatId, usuario) devuelve true si salió.
+      async function enviarTelegramEnParalelo(usuarios, enviar) {
+        var res = { enviados: [], sinChatId: [], fallidos: [] };
+        var chatIds = await Promise.all(usuarios.map(function(u) { return obtenerTelegramChatIdUsuario(u); }));
+        var chatsUsados = {};
+        var estados = await Promise.all(usuarios.map(function(u, i) {
+          var chatId = chatIds[i];
+          if (!chatId) return 'sin';
+          if (chatsUsados[chatId]) return 'repetido';
+          chatsUsados[chatId] = true;
+          return Promise.resolve().then(function() { return enviar(chatId, u); })
+            .then(function(ok) { return ok ? 'ok' : 'falla'; }, function() { return 'falla'; });
+        }));
+        estados.forEach(function(e, i) {
+          if (e === 'sin') res.sinChatId.push(usuarios[i]);
+          else if (e === 'falla') res.fallidos.push(usuarios[i]);
+          else res.enviados.push(usuarios[i]);
+        });
+        return res;
+      }
+
       async function enviarTelegramAChat(chatId, textoHTML, destinatario, descripcion) {
         var payload = { chat_id: chatId, text: textoHTML, parse_mode: 'HTML', disable_web_page_preview: true };
         try {
@@ -22854,24 +22898,14 @@
             '🧾 OC: ' + escaparHTMLTelegram(oc.codigo || ('OC-' + oc.id));
           var nombreComprobante = (oc.codigo || ('OC-' + oc.id)) + '-PAGO' + (info.numeroPago || 1) + '.pdf';
 
-          var chatsYaAvisados = {};
-          for (var i = 0; i < jefes.length; i++) {
-            var chatId = await obtenerTelegramChatIdUsuario(jefes[i]);
-            if (!chatId) {
-              resultado.sinChatId.push(jefes[i]);
-              console.warn('El usuario ' + jefes[i] + ' no tiene Chat ID de Telegram registrado.');
-              continue;
-            }
-            // Misma persona con 2 cuentas (ej. IQA1/IQA2): un solo aviso.
-            if (chatsYaAvisados[chatId]) { resultado.enviados.push(jefes[i]); continue; }
-            chatsYaAvisados[chatId] = true;
-            if (await enviarTelegramDocumento(chatId, texto, info.comprobanteArchivo || null, info.comprobanteUrl || null, nombreComprobante, jefes[i], 'Pago de OC ' + (oc.codigo || oc.id))) {
-              resultado.enviados.push(jefes[i]);
-              console.log('✅ Aviso de pago enviado por Telegram a ' + jefes[i]);
-            } else {
-              resultado.fallidos.push(jefes[i]);
-            }
-          }
+          // Misma persona con 2 cuentas (ej. IQA1/IQA2): un solo aviso.
+          var envioPago = await enviarTelegramEnParalelo(jefes, function(chatId, destino) {
+            return enviarTelegramDocumento(chatId, texto, info.comprobanteArchivo || null, info.comprobanteUrl || null, nombreComprobante, destino, 'Pago de OC ' + (oc.codigo || oc.id));
+          });
+          resultado.enviados = envioPago.enviados;
+          resultado.sinChatId = envioPago.sinChatId;
+          resultado.fallidos = envioPago.fallidos;
+          if (resultado.sinChatId.length) console.warn('Sin Chat ID de Telegram registrado: ' + resultado.sinChatId.join(', '));
         } catch (e) {
           console.error('No se pudo enviar el aviso de pago por Telegram:', e);
           resultado.motivo = 'Error al enviar: ' + (e && e.message ? e.message : e);
@@ -23001,15 +23035,13 @@
             '💲 <b>Total:</b> ' + esc(formatoMoneda(Number(oc.montototal) || 0, oc.moneda || 'MXN') + ' ' + (oc.moneda || 'MXN')) + '\n' +
             '✅ <b>Aprobó como solicitante:</b> ' + esc(quien || '—') + '\n\n' +
             '👉 Apruébala en 📬 Bandeja de OC (✅ Aprobar Jefe):\n' + esc(URL_APP_TELEGRAM);
-          var chatsAvisados = {};
-          for (var i = 0; i < jefes.length; i++) {
-            var chatId = await obtenerTelegramChatIdUsuario(jefes[i]);
-            if (!chatId) { resultado.sinChatId.push(jefes[i]); console.warn('El Jefe ' + jefes[i] + ' no tiene Chat ID de Telegram registrado.'); continue; }
-            if (chatsAvisados[chatId]) { resultado.enviados.push(jefes[i]); continue; }   // misma persona con 2 cuentas
-            chatsAvisados[chatId] = true;
-            if (await enviarTelegramAChat(chatId, texto, jefes[i], 'OC por aprobar ' + (oc.codigo || oc.id))) resultado.enviados.push(jefes[i]);
-            else resultado.fallidos.push(jefes[i]);
-          }
+          var envioJefes = await enviarTelegramEnParalelo(jefes, function(chatId, jefe) {
+            return enviarTelegramAChat(chatId, texto, jefe, 'OC por aprobar ' + (oc.codigo || oc.id));
+          });
+          resultado.enviados = envioJefes.enviados;
+          resultado.sinChatId = envioJefes.sinChatId;
+          resultado.fallidos = envioJefes.fallidos;
+          if (resultado.sinChatId.length) console.warn('Jefes sin Chat ID de Telegram registrado: ' + resultado.sinChatId.join(', '));
           console.log('Aviso de OC por aprobar — enviados: ' + (resultado.enviados.join(', ') || 'ninguno') +
             (resultado.sinChatId.length ? ' · sin Chat ID: ' + resultado.sinChatId.join(', ') : '') + (resultado.fallidos.length ? ' · fallidos: ' + resultado.fallidos.join(', ') : ''));
         } catch (e) {
@@ -24099,6 +24131,12 @@
             ' · Falta por facturar: ' + mon(c.restante) +
             (c.monto > 0 ? ' · Con esta factura: ' + mon(c.acumulado) + (c.excede ? '' : (c.falta ? ' (faltarán ' + mon(c.total - c.acumulado) + ')' : ' (completa el total)')) : '');
         }
+        // Botón para capturar de un toque lo que falta por facturar (30/11/2026).
+        var btnPendiente = document.getElementById('facturaUsarPendienteBtn');
+        if (btnPendiente) {
+          btnPendiente.classList.toggle('hidden', !(c.restante > 0) || Math.abs(c.monto - c.restante) <= TOLERANCIA_MONTO_FACTURA);
+          btnPendiente.textContent = 'Usar lo que falta por facturar: ' + mon(c.restante);
+        }
         // Ya no hay "última factura" ni cierre con diferencia (27/11/2026).
         var ultimaCont = document.getElementById('facturaUltimaContainer');
         if (ultimaCont) ultimaCont.classList.add('hidden');
@@ -24122,6 +24160,14 @@
           if (nota.length < MIN_NOTA_DIFERENCIA_FACTURA) return 'La factura no coincide con el total de la OC (' + (c.falta ? 'saldo a favor' : 'saldo en contra') + ' de ' + mon(Math.abs(c.dif)) + '). Escribe la nota de la diferencia (mínimo ' + MIN_NOTA_DIFERENCIA_FACTURA + ' caracteres).';
         }
         return '';
+      };
+
+      window.usarMontoPendienteFacturaOC = function() {
+        var c = calculoDiferenciaFacturaOC();
+        var input = document.getElementById('facturaMontoInput');
+        if (!c || !input || !(c.restante > 0)) return;
+        input.value = c.restante.toFixed(2);
+        window.actualizarDiferenciaFacturaOC();
       };
 
       // Comprueba (agrega) una factura a la OC en curso. Hasta
@@ -24184,6 +24230,20 @@
         // en contra) se registra con su nota obligatoria.
         var esperado = montoEsperadoFacturaOC(oc);
         var calcDif = calculoDiferenciaFacturaOC();
+        // 30/11/2026: si la factura pasa lo que falta por facturar, se puede
+        // guardar con el monto pendiente (queda anotado el monto de la
+        // factura en su nota).
+        var notaMontoAjustado = '';
+        if (calcDif && calcDif.excede && calcDif.restante > 0) {
+          var monAj = function(v) { return formatoMoneda(v, calcDif.moneda) + ' ' + calcDif.moneda; };
+          if (confirm('La factura es por ' + monAj(calcDif.monto) + ', pero a la OC solo le faltan ' + monAj(calcDif.restante) + ' por facturar.\n\n' +
+              '¿Guardar esta factura por ' + monAj(calcDif.restante) + ' (lo pendiente por facturar)?')) {
+            notaMontoAjustado = 'Factura por ' + monAj(calcDif.monto) + '; se registro ' + monAj(calcDif.restante) + ', lo pendiente por facturar de la OC.';
+            monto = calcDif.restante;
+            document.getElementById('facturaMontoInput').value = calcDif.restante.toFixed(2);
+            calcDif = calculoDiferenciaFacturaOC();
+          }
+        }
         var errorDif = window.actualizarDiferenciaFacturaOC();
         if (errorDif) {
           if (msg) msg.innerHTML = '<div class="alert">❌ ' + escapeHTML(errorDif) + '</div>';
@@ -24205,6 +24265,7 @@
             usuario: actual ? actual.u : '',
             fecha: new Date().toISOString()
           };
+          if (notaMontoAjustado) nuevaFactura.nota = (nuevaFactura.nota ? nuevaFactura.nota + ' | ' : '') + notaMontoAjustado;
           // Factura que cierra la OC con diferencia (saldo a favor o en contra).
           if (calcDif && calcDif.hayDiferencia) {
             nuevaFactura.diferencia = calcDif.dif;
@@ -27170,15 +27231,10 @@
         var quien = actual ? String(actual.usuario || actual.u || '') : '';
         var lista = (usuarios || []).filter(function(u, i, arr) { return u && u !== quien && arr.indexOf(u) === i; });
         if (!lista.length) { res.motivo = 'No hay a quién avisar por Telegram.'; return res; }
-        var chats = {};
-        for (var i = 0; i < lista.length; i++) {
-          var chatId = await obtenerTelegramChatIdUsuario(lista[i]);
-          if (!chatId) { res.sinChatId.push(lista[i]); continue; }
-          if (chats[chatId]) { res.enviados.push(lista[i]); continue; }   // misma persona con 2 cuentas
-          chats[chatId] = true;
-          if (await enviarTelegramAChat(chatId, texto, lista[i], descripcion)) res.enviados.push(lista[i]);
-          else res.fallidos.push(lista[i]);
-        }
+        var envio = await enviarTelegramEnParalelo(lista, function(chatId, u) { return enviarTelegramAChat(chatId, texto, u, descripcion); });
+        res.enviados = envio.enviados;
+        res.sinChatId = envio.sinChatId;
+        res.fallidos = envio.fallidos;
         return res;
       }
       async function notificarSPMAutorizada(d) {
@@ -40704,6 +40760,77 @@
   window.prepararTablasCelular = function() { [].forEach.call(document.querySelectorAll('table'), encolar); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
   else iniciar();
+})();
+</script>
+<script>
+// ===== CARGANDO, POR FAVOR ESPERE (30/11/2026) =====
+// Mientras una acción que el usuario inició con un clic sigue en proceso
+// (guardar, aprobar, pagar, subir, enviar avisos...), después de 0.3 s se
+// muestra "Cargando, por favor espere…" encima de la pantalla; también
+// evita el doble clic. Se oculta al terminar y mientras haya un mensaje
+// del sistema (alerta, confirmación o captura). Solo cuenta lo que inicia
+// un clic: las recargas automáticas no lo muestran.
+(function () {
+  var porClic = false, pendientes = 0, temporizador = null, limite = null, capa = null;
+  function obtenerCapa() {
+    if (!capa) {
+      capa = document.createElement('div');
+      capa.id = 'cargandoGlobal';
+      capa.setAttribute('role', 'status');
+      capa.setAttribute('aria-live', 'polite');
+      capa.innerHTML = '<div class="cargando-caja"><span class="cargando-spinner" aria-hidden="true"></span><span>Cargando, por favor espere…</span></div>';
+      document.body.appendChild(capa);
+    }
+    return capa;
+  }
+  function mostrar() { if (pendientes > 0) obtenerCapa().classList.add('activo'); }
+  function ocultar() { if (capa) capa.classList.remove('activo'); }
+  function terminar() {
+    pendientes = Math.max(0, pendientes - 1);
+    if (pendientes === 0) {
+      if (temporizador) { clearTimeout(temporizador); temporizador = null; }
+      if (limite) { clearTimeout(limite); limite = null; }
+      ocultar();
+    }
+  }
+  document.addEventListener('click', function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest('button, a, [onclick], input[type="button"], input[type="submit"], .modulo-item') : null;
+    if (!t) return;
+    porClic = true;
+    setTimeout(function () { porClic = false; }, 0);
+  }, true);
+  function envolver(fn) {
+    var envuelta = function () {
+      var r = fn.apply(this, arguments);
+      if (!porClic || !r || typeof r.then !== 'function') return r;
+      pendientes++;
+      if (!temporizador) temporizador = setTimeout(function () { temporizador = null; mostrar(); }, 300);
+      // Tope de seguridad: nunca más de 90 s bloqueando la pantalla.
+      if (!limite) limite = setTimeout(function () { limite = null; pendientes = 0; ocultar(); }, 90000);
+      r.then(terminar, terminar);
+      return r;
+    };
+    envuelta.__original = fn;
+    return envuelta;
+  }
+  Object.keys(window).forEach(function (k) {
+    var f;
+    try { f = window[k]; } catch (e) { return; }
+    if (typeof f === 'function' && !f.__original && f.constructor && f.constructor.name === 'AsyncFunction') {
+      try { window[k] = envolver(f); } catch (e) {}
+    }
+  });
+  // Los mensajes del sistema van encima: la capa se quita mientras están abiertos.
+  ['alert', 'confirm', 'prompt'].forEach(function (n) {
+    var original = window[n];
+    if (typeof original !== 'function') return;
+    window[n] = function () {
+      var estaba = !!(capa && capa.classList.contains('activo'));
+      ocultar();
+      try { return original.apply(window, arguments); }
+      finally { if (estaba) mostrar(); }
+    };
+  });
 })();
 </script>
 </body>
