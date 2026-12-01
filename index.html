@@ -4072,6 +4072,12 @@
         <div style="margin-bottom:12px;">
           <button onclick="window.imprimirListaProveedores()">🖨️ Imprimir Lista</button>
         </div>
+        <!-- Búsqueda en la lista de proveedores (01/12/2026): muestra solo los
+             proveedores que coinciden con el texto escrito. -->
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px;">
+          <input id="provBuscar" type="text" autocomplete="off" placeholder="🔍 Buscar proveedor: razón social, nombre comercial, RFC, sucursal o contacto" oninput="window.filtrarProveedoresCatalogo()" style="flex:3 1 260px;">
+          <span id="provBuscarConteo" class="text-muted" style="flex:1 1 150px; font-size:12px;"></span>
+        </div>
         <!-- Barra deslizadora horizontal: mueve la tabla a los lados para ver
              todas las columnas (se oculta sola si la tabla cabe completa). -->
         <div id="provBarraHCont" class="barra-h-cont hidden" title="Desliza para ver todas las columnas">
@@ -11049,6 +11055,8 @@
           cuerpo.innerHTML = '';
           (data || []).forEach(function(p) {
             var fila = document.createElement('tr');
+            fila.className = 'fila-proveedor-catalogo';
+            fila.setAttribute('data-busqueda', textoBusquedaProveedor([p.nombre, p.nombre_comercial, p.sucursal, p.rfc, p.contacto, p.telefono, p.email].join(' ')));
             // Proveedor dado de alta automáticamente desde una OC (con
             // datos incompletos): se pinta de amarillo hasta que el
             // Administrador lo complete y guarde (ver
@@ -11085,12 +11093,56 @@
               '</td>';
             cuerpo.appendChild(fila);
           });
+          window.filtrarProveedoresCatalogo();
           if (actualizarBarraProv) setTimeout(actualizarBarraProv, 0);
         } catch (e) {
           console.error('Error cargando proveedores:', e);
           var msg = document.getElementById('msgProveedores');
           if (msg) msg.innerHTML = '<div class="alert">❌ No se pudo cargar el catálogo de proveedores: ' + escapeHTML(e.message) + '</div>';
         }
+      };
+
+      // Búsqueda en la lista de proveedores (01/12/2026). Sin acentos, sin
+      // importar mayúsculas y sin puntos (S.A. DE C.V. = SA DE CV). Cada
+      // palabra escrita debe aparecer en el proveedor (razón social, nombre
+      // comercial, sucursal, RFC, contacto, teléfono o email); también se
+      // acepta el texto escrito todo junto
+      // sin espacios (ARITHMOSOL encuentra ARITHMO SOLUCIONES).
+      function textoBusquedaProveedor(t) {
+        return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+          .replace(/[.,'"´`]/g, '').replace(/[^A-Z0-9@&]+/g, ' ').trim();
+      }
+      window.filtrarProveedoresCatalogo = function() {
+        var cuerpo = document.getElementById('cuerpoProveedoresCatalogo');
+        if (!cuerpo) return;
+        var q = textoBusquedaProveedor((document.getElementById('provBuscar') || {}).value || '');
+        var palabras = q ? q.split(' ') : [];
+        var qJunto = q.replace(/ /g, '');
+        var filas = cuerpo.querySelectorAll('tr.fila-proveedor-catalogo');
+        var visibles = 0;
+        Array.prototype.forEach.call(filas, function(fila) {
+          var texto = fila.getAttribute('data-busqueda') || '';
+          var coincide = !palabras.length || palabras.every(function(w) { return texto.indexOf(w) !== -1; }) ||
+            (qJunto.length >= 3 && texto.replace(/ /g, '').indexOf(qJunto) !== -1);
+          fila.style.display = coincide ? '' : 'none';
+          if (coincide) visibles++;
+        });
+        var sinRes = document.getElementById('provSinResultados');
+        if (palabras.length && !visibles && filas.length) {
+          if (!sinRes) {
+            sinRes = document.createElement('tr');
+            sinRes.id = 'provSinResultados';
+            cuerpo.appendChild(sinRes);
+          }
+          sinRes.innerHTML = '<td colspan="21">Ningún proveedor coincide con "' + escapeHTML((document.getElementById('provBuscar') || {}).value || '') + '".</td>';
+          sinRes.style.display = '';
+        } else if (sinRes) {
+          sinRes.parentNode.removeChild(sinRes);
+        }
+        var conteo = document.getElementById('provBuscarConteo');
+        if (conteo) conteo.textContent = palabras.length ? 'Mostrando ' + visibles + ' de ' + filas.length + ' proveedores' : filas.length + ' proveedores';
+        var cont = document.getElementById('tablaProveedoresWrap');
+        if (cont && typeof cont._actualizarBarraH === 'function') setTimeout(cont._actualizarBarraH, 0);
       };
 
       // Genera el PDF del catálogo de proveedores y abre directamente el
