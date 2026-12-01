@@ -527,6 +527,17 @@
     gap: 10px 14px
   }
   .flex>* { flex: 1 1 auto; min-width: 120px }
+  /* Celda Proveedor de la OC con lista de búsqueda (01/12/2026) */
+  .flex>.buscador-proveedor-oc { flex: 1.5 1 0; position: relative; min-width: 120px; }
+  .buscador-proveedor-oc > input { width: 100%; box-sizing: border-box; }
+  #proveedorSugerenciasOC { position: absolute; left: 0; top: calc(100% + 4px); z-index: 60; width: max(100%, 300px); max-width: calc(100vw - 32px);
+    max-height: 300px; overflow-y: auto; background: #fff; border: 1px solid var(--gray-300); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+  #proveedorSugerenciasOC .sug-prov-item { padding: 8px 12px; cursor: pointer; border-bottom: 1px solid var(--gray-200); }
+  #proveedorSugerenciasOC .sug-prov-item:last-child { border-bottom: none; }
+  #proveedorSugerenciasOC .sug-prov-item:hover, #proveedorSugerenciasOC .sug-prov-item.activo { background: #dbeafe; }
+  #proveedorSugerenciasOC .sug-prov-nombre { font-weight: 600; font-size: 13px; color: var(--gray-800, #1f2937); }
+  #proveedorSugerenciasOC .sug-prov-detalle { font-size: 11px; color: var(--gray-600); margin-top: 2px; }
+  #proveedorSugerenciasOC .sug-prov-vacio { padding: 10px 12px; font-size: 12px; color: var(--danger, #c0392b); }
   input, select, button, textarea {
     padding: 10px 14px;
     margin: 0;
@@ -6557,7 +6568,10 @@
         </div>
         <div class="grupo-formulario">
           <div class="flex">
-            <input id="proveedor" list="listaProveedoresOC" placeholder="Proveedor *" style="flex:1.5;" autocomplete="off">
+            <div class="buscador-proveedor-oc">
+              <input id="proveedor" placeholder="Proveedor *" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="proveedorSugerenciasOC" aria-expanded="false">
+              <div id="proveedorSugerenciasOC" class="hidden" role="listbox"></div>
+            </div>
             <datalist id="listaProveedoresOC"></datalist>
             <input id="sucursal" placeholder="Sucursal (opcional)" style="flex:1;">
             <input id="rfc" list="listaProveedoresRFCOC" placeholder="RFC *" style="flex:1;" required autocomplete="off">
@@ -29885,33 +29899,14 @@
           if (error) throw error;
           proveedoresCatalogoCache = data || [];
           console.log('✅ Proveedores cargados para autocompletar OC:', proveedoresCatalogoCache.length, proveedoresCatalogoCache);
-          // Búsqueda por razón social o por nombre comercial (20/11/2026):
-          // cada proveedor sale con su razón social y, al lado, su nombre
-          // comercial; además, el nombre comercial es una opción propia
-          // (para navegadores que solo buscan en el valor). Al elegirla, el
-          // campo se cambia a la razón social (ver autocompletarProveedorOC).
-          var mayusLP = function(t) { return String(t || '').trim().toUpperCase(); };
-          var razonesLP = {};
-          proveedoresCatalogoCache.forEach(function(p) { if (mayusLP(p.nombre)) razonesLP[mayusLP(p.nombre)] = true; });
-          var vistosLP = {};
-          var opcionesLP = [];
-          proveedoresCatalogoCache.forEach(function(p) {
-            var rs = mayusLP(p.nombre), nc = mayusLP(p.nombre_comercial);
-            if (rs && !vistosLP['R|' + rs]) {
-              vistosLP['R|' + rs] = true;
-              opcionesLP.push('<option value="' + escapeHTML(p.nombre) + '"' + (nc && nc !== rs ? ' label="Nombre comercial: ' + escapeHTML(p.nombre_comercial) + '"' : '') + '></option>');
-            }
-          });
-          proveedoresCatalogoCache.forEach(function(p) {
-            var rs = mayusLP(p.nombre), nc = mayusLP(p.nombre_comercial);
-            if (!nc || nc === rs || razonesLP[nc] || vistosLP['C|' + nc]) return;
-            vistosLP['C|' + nc] = true;
-            var razones = proveedoresCatalogoCache.filter(function(x) { return mayusLP(x.nombre_comercial) === nc; })
-              .map(function(x) { return String(x.nombre || '').trim(); })
-              .filter(function(v, i, a) { return v && a.indexOf(v) === i; });
-            opcionesLP.push('<option value="' + escapeHTML(p.nombre_comercial) + '" label="Razón social: ' + escapeHTML(razones.join(' / ')) + '"></option>');
-          });
-          lista.innerHTML = opcionesLP.join('');
+          // Celda Proveedor (01/12/2026): ya no usa la lista del navegador
+          // (salía dos veces el mismo proveedor: su razón social y, aparte,
+          // su nombre comercial). Ahora tiene su propia lista, una opción por
+          // proveedor, que se filtra conforme se escribe (ver
+          // instalarBuscadorProveedorOC).
+          lista.innerHTML = '';
+          proveedoresOCLista = (data || []).slice();
+          instalarBuscadorProveedorOC();
 
           var listaRFC = document.getElementById('listaProveedoresRFCOC');
           if (listaRFC) {
@@ -29958,6 +29953,158 @@
         console.log('Handler oninput conectado:', typeof document.getElementById('proveedor').oninput);
         return proveedoresCatalogoCache;
       };
+
+      // ===== LISTA DE BÚSQUEDA DE LA CELDA PROVEEDOR (01/12/2026) =====
+      // Igual que la búsqueda del módulo Proveedores: conforme se escribe se
+      // muestran los proveedores que coinciden (razón social, nombre
+      // comercial, sucursal o RFC; sin acentos, mayúsculas ni puntos). Una
+      // sola opción por proveedor (misma razón social), con su nombre
+      // comercial, sucursal y RFC debajo. Al elegirla, el campo queda con la
+      // razón social y se llenan sus datos como antes (autocompletarProveedorOC).
+      var proveedoresOCLista = [];
+      var buscadorProveedorOC = { items: [], indice: -1, abierto: false, instalado: false };
+
+      function gruposProveedoresOC() {
+        var grupos = [], porClave = {};
+        var agregar = function(arr, valor, comoClave) {
+          var v = String(valor || '').trim().toUpperCase();
+          if (comoClave) v = v.replace(/\s+/g, '');
+          if (v && arr.indexOf(v) === -1) arr.push(v);
+        };
+        (proveedoresOCLista || []).forEach(function(p) {
+          var rs = String(p.nombre || '').trim();
+          if (!rs) return;
+          var clave = rs.toUpperCase().replace(/\s+/g, ' ');
+          var g = porClave[clave];
+          if (!g) { g = porClave[clave] = { nombre: rs, comerciales: [], sucursales: [], rfcs: [] }; grupos.push(g); }
+          if (String(p.nombre_comercial || '').trim().toUpperCase() !== clave) agregar(g.comerciales, p.nombre_comercial);
+          agregar(g.sucursales, p.sucursal);
+          agregar(g.rfcs, p.rfc, true);
+        });
+        grupos.forEach(function(g) {
+          g.nombreN = textoBusquedaProveedor(g.nombre);
+          g.comercialesN = g.comerciales.map(textoBusquedaProveedor);
+          g.texto = textoBusquedaProveedor([g.nombre].concat(g.comerciales, g.sucursales, g.rfcs).join(' '));
+        });
+        return grupos;
+      }
+      function proveedoresOCQueCoinciden(texto) {
+        var q = textoBusquedaProveedor(texto);
+        var palabras = q ? q.split(' ') : [];
+        var qJunto = q.replace(/ /g, '');
+        var lista = gruposProveedoresOC().filter(function(g) {
+          return !palabras.length || palabras.every(function(w) { return g.texto.indexOf(w) !== -1; }) ||
+            (qJunto.length >= 3 && g.texto.replace(/ /g, '').indexOf(qJunto) !== -1);
+        });
+        var rango = function(g) {
+          if (!q) return 0;
+          if (g.nombreN.indexOf(q) === 0) return 0;
+          if (g.comercialesN.some(function(c) { return c.indexOf(q) === 0; })) return 1;
+          return 2;
+        };
+        return lista.sort(function(a, b) { return (rango(a) - rango(b)) || a.nombre.localeCompare(b.nombre, 'es'); });
+      }
+      function cerrarSugerenciasProveedorOC() {
+        var cont = document.getElementById('proveedorSugerenciasOC');
+        var input = document.getElementById('proveedor');
+        if (cont) cont.classList.add('hidden');
+        if (input) input.setAttribute('aria-expanded', 'false');
+        buscadorProveedorOC.abierto = false;
+        buscadorProveedorOC.indice = -1;
+      }
+      function marcarSugerenciaProveedorOC() {
+        var cont = document.getElementById('proveedorSugerenciasOC');
+        if (!cont) return;
+        Array.prototype.forEach.call(cont.querySelectorAll('.sug-prov-item'), function(el, i) {
+          var activo = i === buscadorProveedorOC.indice;
+          el.classList.toggle('activo', activo);
+          if (activo && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+        });
+      }
+      function pintarSugerenciasProveedorOC() {
+        var input = document.getElementById('proveedor');
+        var cont = document.getElementById('proveedorSugerenciasOC');
+        if (!input || !cont || input.disabled || input.readOnly) return;
+        // Con la celda vacía no se muestra ningún proveedor; la lista aparece
+        // conforme se escribe (01/12/2026, 14:25).
+        if (!textoBusquedaProveedor(input.value)) { cerrarSugerenciasProveedorOC(); return; }
+        var lista = proveedoresOCQueCoinciden(input.value);
+        buscadorProveedorOC.items = lista;
+        buscadorProveedorOC.indice = input.value.trim() && lista.length ? 0 : -1;
+        if (!lista.length) {
+          cont.innerHTML = '<div class="sug-prov-vacio">' + (proveedoresOCLista.length
+            ? 'Ningún proveedor del catálogo coincide con "' + escapeHTML(input.value.trim()) + '". El alta de proveedores la hace el Administrador.'
+            : 'No hay proveedores en el catálogo.') + '</div>';
+        } else {
+          cont.innerHTML = lista.map(function(g, i) {
+            var det = [];
+            if (g.comerciales.length) det.push('Nombre comercial: ' + g.comerciales.join(' / '));
+            if (g.sucursales.length) det.push((g.sucursales.length > 1 ? 'Sucursales: ' : 'Sucursal: ') + g.sucursales.join(', '));
+            if (g.rfcs.length) det.push('RFC: ' + g.rfcs.join(', '));
+            return '<div class="sug-prov-item" role="option" data-i="' + i + '">' +
+              '<div class="sug-prov-nombre">' + escapeHTML(g.nombre) + '</div>' +
+              (det.length ? '<div class="sug-prov-detalle">' + escapeHTML(det.join(' · ')) + '</div>' : '') + '</div>';
+          }).join('');
+        }
+        cont.classList.remove('hidden');
+        input.setAttribute('aria-expanded', 'true');
+        buscadorProveedorOC.abierto = true;
+        marcarSugerenciaProveedorOC();
+      }
+      function elegirProveedorOC(i) {
+        var g = buscadorProveedorOC.items[i];
+        var input = document.getElementById('proveedor');
+        if (!g || !input) return;
+        input.value = g.nombre;
+        cerrarSugerenciasProveedorOC();
+        window.autocompletarProveedorOC();
+      }
+      function instalarBuscadorProveedorOC() {
+        var input = document.getElementById('proveedor');
+        var cont = document.getElementById('proveedorSugerenciasOC');
+        if (!input || !cont || buscadorProveedorOC.instalado) return;
+        buscadorProveedorOC.instalado = true;
+        input.removeAttribute('list');
+        input.addEventListener('input', pintarSugerenciasProveedorOC);
+        input.addEventListener('focus', pintarSugerenciasProveedorOC);
+        input.addEventListener('click', function() { if (!buscadorProveedorOC.abierto) pintarSugerenciasProveedorOC(); });
+        input.addEventListener('keydown', function(e) {
+          var n = buscadorProveedorOC.items.length;
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!buscadorProveedorOC.abierto) { pintarSugerenciasProveedorOC(); return; }
+            if (!n) return;
+            var paso = e.key === 'ArrowDown' ? 1 : -1;
+            buscadorProveedorOC.indice = (buscadorProveedorOC.indice + paso + n) % n;
+            marcarSugerenciaProveedorOC();
+          } else if (e.key === 'Enter') {
+            if (buscadorProveedorOC.abierto && n && (buscadorProveedorOC.indice >= 0 || n === 1)) {
+              e.preventDefault();
+              elegirProveedorOC(buscadorProveedorOC.indice >= 0 ? buscadorProveedorOC.indice : 0);
+            }
+          } else if (e.key === 'Escape' || e.key === 'Tab') {
+            cerrarSugerenciasProveedorOC();
+          }
+        });
+        input.addEventListener('blur', function() {
+          setTimeout(function() {
+            if (document.activeElement === input) return;
+            cerrarSugerenciasProveedorOC();
+            if (typeof window.actualizarSelectorProductosProveedor === 'function') window.actualizarSelectorProductosProveedor();
+          }, 200);
+        });
+        // mousedown sin quitar el foco del campo; el clic elige el proveedor.
+        cont.addEventListener('mousedown', function(e) { e.preventDefault(); });
+        cont.addEventListener('click', function(e) {
+          var item = e.target && e.target.closest ? e.target.closest('.sug-prov-item') : null;
+          if (item) elegirProveedorOC(Number(item.getAttribute('data-i')));
+        });
+        document.addEventListener('pointerdown', function(e) {
+          if (!buscadorProveedorOC.abierto) return;
+          var caja = input.parentNode;
+          if (caja && e.target && !caja.contains(e.target)) cerrarSugerenciasProveedorOC();
+        }, true);
+      }
 
       window.autocompletarProveedorOC = function() {
         var inputProveedor = document.getElementById('proveedor');
@@ -30126,9 +30273,14 @@
         var prov = proveedorOCSeleccionado();
         var aviso = document.getElementById('avisoProveedorOC');
         var escrito = ((document.getElementById('proveedor') || {}).value || '').trim();
+        // Mientras se escribe en la celda y hay proveedores que coinciden en
+        // la lista, todavía no es un error (01/12/2026); al salir de la celda
+        // sin elegir uno, sí se avisa.
+        var buscandoProv = !prov && escrito && document.activeElement === document.getElementById('proveedor') &&
+          typeof proveedoresOCQueCoinciden === 'function' && proveedoresOCQueCoinciden(escrito).length > 0;
         if (aviso) {
-          aviso.style.display = (!prov && escrito) ? 'block' : 'none';
-          aviso.innerHTML = (!prov && escrito) ? '⚠️ "' + escapeHTML(escrito) + '" no está en el catálogo. Búscalo y elígelo de la lista; no se pueden capturar proveedores nuevos (el alta la hace el Administrador).' : '';
+          aviso.style.display = (!prov && escrito && !buscandoProv) ? 'block' : 'none';
+          aviso.innerHTML = (!prov && escrito && !buscandoProv) ? '⚠️ "' + escapeHTML(escrito) + '" no está en el catálogo. Búscalo y elígelo de la lista; no se pueden capturar proveedores nuevos (el alta la hace el Administrador).' : '';
         }
         if (!prov) {
           select.innerHTML = '<option value="">-- Primero elige un proveedor del catálogo --</option>';
