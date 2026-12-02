@@ -7454,6 +7454,15 @@
             ℹ️ Solo el Administrador puede cambiar las condiciones comerciales de una OC ya creada, sin importar qué usuario la haya generado.
           </p>
         </div>
+        <div class="grupo-formulario" id="grupoEditarUsoCFDIOC">
+          <div class="flex">
+            <label style="font-weight:500;flex:0.3;min-width:100px;">Uso de CFDI:</label>
+            <select id="editarUsoCFDIOC" style="flex:1.5;"></select>
+          </div>
+          <p style="margin:4px 0 0;font-size:12px;color:var(--gray-600);">
+            ℹ️ Solo el Administrador puede cambiar el uso de CFDI de una OC ya creada, sin importar qué usuario la haya generado. Se imprime en el PDF de la OC (FACTURAR A, "Uso CFDI") y el cambio queda en la bitácora con la justificación.
+          </p>
+        </div>
         <div class="grupo-formulario hidden" id="grupoEditarProyectoOC">
           <div class="flex">
             <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Proyecto:</label>
@@ -32342,6 +32351,34 @@
         var dep = getAbreviaturaDepartamento(p.departamento, p.empresa) || p.departamento || '';
         return emp + (dep && dep !== emp ? ' / ' + dep : '');
       }
+      // Uso de CFDI en "Editar OC" (solo Administrador, 02/12/2026): misma
+      // lista que "Crear OC" (#usoCFDI). Si la OC trae un valor que no está
+      // en la lista (vacío o de antes), se conserva como primera opción,
+      // así guardar sin tocar el campo no lo cambia.
+      function llenarSelectorUsoCFDIEditarOC(oc) {
+        var sel = document.getElementById('editarUsoCFDIOC');
+        if (!sel) return;
+        var base = document.getElementById('usoCFDI');
+        var actualUso = String((oc && oc.usocfdi) || '').trim();
+        sel.innerHTML = '';
+        var hay = false;
+        Array.prototype.forEach.call(base ? base.options : [], function(op) {
+          var o = document.createElement('option');
+          o.value = op.value;
+          o.textContent = op.textContent;
+          if (op.value === actualUso) hay = true;
+          sel.appendChild(o);
+        });
+        if (!hay) {
+          var extra = document.createElement('option');
+          extra.value = actualUso;
+          extra.textContent = actualUso ? actualUso + ' (valor actual de la OC)' : '— Sin uso de CFDI registrado —';
+          sel.insertBefore(extra, sel.firstChild);
+        }
+        sel.value = actualUso;
+        sel.setAttribute('data-valor-original', actualUso);
+      }
+
       function llenarSelectorProyectoEditarOC(oc) {
         var sel = document.getElementById('editarProyectoOC');
         if (!sel) return;
@@ -32472,6 +32509,9 @@
         // aquí sin importar quién haya generado la OC originalmente.
         var selectCondicionesEditarOC = document.getElementById('editarCondicionesComercialesOC');
         if (selectCondicionesEditarOC) selectCondicionesEditarOC.value = oc.condicionpago || '';
+        // Uso de CFDI (02/12/2026): igual que las condiciones comerciales,
+        // el Administrador lo puede corregir aquí.
+        llenarSelectorUsoCFDIEditarOC(oc);
         // Proyecto de la OC (01/12/2026): el Administrador lo puede cambiar
         // en OC ligadas a proyecto (las OC sin proyecto conservan su campo
         // de nombre, abajo).
@@ -32732,6 +32772,11 @@
           return;
         }
         var cambioFechaPagoOC = nuevaFechaPagoOC !== fechaPagoAnteriorOC;
+        // Uso de CFDI (solo Administrador): solo se guarda si cambió.
+        var selectUsoCFDIGuardarOC = document.getElementById('editarUsoCFDIOC');
+        var usoCFDIAnteriorOC = String(oc.usocfdi || '').trim();
+        var nuevoUsoCFDIOC = selectUsoCFDIGuardarOC ? String(selectUsoCFDIGuardarOC.value || '').trim() : usoCFDIAnteriorOC;
+        var cambioUsoCFDIOC = nuevoUsoCFDIOC !== usoCFDIAnteriorOC;
         // Nombre del proyecto de una OC sin proyecto (solo Administrador):
         // se guarda en la OC y se cambia el tramo del proyecto en su folio.
         var nuevoNombreProyOC = null, nuevoCodigoOC = null, codigoAnteriorOC = oc.codigo;
@@ -32846,6 +32891,7 @@
           };
           if (cambioFechaPagoOC) updates.fechapago = nuevaFechaPagoOC;
           if (cambioNotasOC) updates.motivo = nuevasNotasOC || null;
+          if (cambioUsoCFDIOC) updates.usocfdi = nuevoUsoCFDIOC || null;
           if (nuevoNombreProyOC) {
             updates.proyecto = nuevoNombreProyOC;
             if (nuevoCodigoOC && nuevoCodigoOC !== oc.codigo) updates.codigo = nuevoCodigoOC;
@@ -32878,6 +32924,7 @@
             ? ' [FECHA DE PAGO: ' + (fechaPagoAnteriorOC ? fechaSoloDia(fechaPagoAnteriorOC).toLocaleDateString('es-MX') : 'SIN FECHA') + ' -> ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ']'
             : '';
           if (cambioNotasOC) textoFechaBitacora += ' [NOTAS: ' + recortarNotaBitacora(notasAnterioresOC) + ' -> ' + recortarNotaBitacora(nuevasNotasOC) + ']';
+          if (cambioUsoCFDIOC) textoFechaBitacora += ' [USO CFDI: ' + (usoCFDIAnteriorOC || 'SIN USO CFDI') + ' -> ' + (nuevoUsoCFDIOC || 'SIN USO CFDI') + ']';
           if (nuevoNombreProyOC) {
             textoFechaBitacora += ' [PROYECTO: ' + (oc.proyecto || NOMBRE_OC_SIN_PROYECTO) + ' -> ' + nuevoNombreProyOC + (updates.codigo ? '; FOLIO: ' + codigoAnteriorOC + ' -> ' + updates.codigo : '') + ']';
             if (updates.codigo) {
@@ -32918,6 +32965,7 @@
           oc.fechapago2 = updates.fechapago2;
           if (cambioFechaPagoOC) oc.fechapago = nuevaFechaPagoOC;
           if (cambioNotasOC) oc.motivo = nuevasNotasOC || null;
+          if (cambioUsoCFDIOC) oc.usocfdi = updates.usocfdi;
 
           // Aviso al Director cuando la OC regresa a PENDIENTE DIRECTOR.
           var lineaRegresoDirector = '';
@@ -32933,7 +32981,7 @@
           window.cerrarEditarProductosOC();
           render();
           alert('✅ OC actualizada' + (proyectoCambioOC ? ' — proyecto: ' + proyectoCambioOC.nombre : '') + (aSinProyectoOC ? ' — sin proyecto: ' + aSinProyectoOC.nombre : '') +
-            ((proyectoCambioOC || aSinProyectoOC) && updates.codigo ? ' (nuevo folio: ' + updates.codigo + ')' : '') + (cambioFechaPagoOC ? ' (nueva fecha de pago: ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ')' : '') + (cambioNotasOC ? (nuevasNotasOC ? ' — notas guardadas' : ' — notas eliminadas') : '') + (inventarioAjustado ? ' e inventario ajustado automáticamente.' : '.') + lineaRegresoDirector);
+            ((proyectoCambioOC || aSinProyectoOC) && updates.codigo ? ' (nuevo folio: ' + updates.codigo + ')' : '') + (cambioFechaPagoOC ? ' (nueva fecha de pago: ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ')' : '') + (cambioUsoCFDIOC ? ' (uso de CFDI: ' + (nuevoUsoCFDIOC || 'sin uso de CFDI') + ')' : '') + (cambioNotasOC ? (nuevasNotasOC ? ' — notas guardadas' : ' — notas eliminadas') : '') + (inventarioAjustado ? ' e inventario ajustado automáticamente.' : '.') + lineaRegresoDirector);
         } catch (e) {
           console.error('Error guardando edición de productos de la OC:', e);
           if (msg) msg.innerHTML = '<div class="alert">❌ No se pudo guardar: ' + escapeHTML(e.message) + '</div>';
