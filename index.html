@@ -33477,8 +33477,35 @@
         var nav = /Edg\//.test(ua) ? 'EDGE' : /OPR\//.test(ua) ? 'OPERA' : /CriOS|Chrome\//.test(ua) ? 'CHROME' : /FxiOS|Firefox\//.test(ua) ? 'FIREFOX' : /Safari\//.test(ua) ? 'SAFARI' : '';
         return so + (nav ? ' ' + nav : '');
       }
-      function textoErrorWebAuthn(e) {
+      // ¿El dispositivo tiene huella, rostro o bloqueo de pantalla listo?
+      // Se consulta al cargar (no al tocar el botón, para no retrasar la
+      // huella en iPhone). true / false / null (no se sabe).
+      var plataformaBiometricaLista = null;
+      function revisarPlataformaBiometrica() {
+        try {
+          if (window.PublicKeyCredential && typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function') {
+            PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+              .then(function(v) { plataformaBiometricaLista = !!v; })
+              .catch(function() { plataformaBiometricaLista = null; });
+          }
+        } catch (e) {}
+      }
+      var AVISO_SIN_HUELLA_EN_DISPOSITIVO = 'Este dispositivo no tiene huella, rostro ni bloqueo de pantalla configurado (o no tiene lector). Configúralo en sus ajustes (Seguridad > Huella digital o Desbloqueo facial; en Windows, Windows Hello) y vuelve a intentarlo. En una computadora sin lector, el navegador puede mostrar un QR para usar tu celular.';
+      // contexto: 'acceso' (entrar), 'registro' (registrar el dispositivo) u otro (confirmación del Administrador).
+      function textoErrorWebAuthn(e, contexto) {
         var n = e && e.name;
+        if (n === 'NotAllowedError' && contexto === 'acceso') {
+          if (plataformaBiometricaLista === false) {
+            return AVISO_SIN_HUELLA_EN_DISPOSITIVO + '\nSi ya la configuraste y es la primera vez en este dispositivo, escribe tu usuario y contraseña y toca «Registrar huella o rostro en este dispositivo».';
+          }
+          return 'No se pudo entrar con huella o rostro. Revisa:\n' +
+            '1) Si es la primera vez en este dispositivo: escribe tu usuario y contraseña y toca «Registrar huella o rostro en este dispositivo» (lo aprueba el Administrador).\n' +
+            '2) Que el dispositivo tenga huella, rostro o bloqueo de pantalla configurado en sus ajustes.\n' +
+            '3) Si cancelaste o se agotó el tiempo, vuelve a intentarlo.';
+        }
+        if (n === 'NotAllowedError' && contexto === 'registro') {
+          return 'No se registró: se canceló, se agotó el tiempo o el dispositivo no tiene huella, rostro ni bloqueo de pantalla configurado. Si no lo tiene, configúralo en sus ajustes (Seguridad > Huella digital o Desbloqueo facial; en Windows, Windows Hello) y vuelve a intentarlo.';
+        }
         if (n === 'NotAllowedError') return 'Se canceló, se agotó el tiempo o no se reconoció la huella o el rostro. Vuelve a intentarlo.';
         if (n === 'InvalidStateError') return 'Este dispositivo ya tiene registrada la huella o rostro de este usuario (pendiente o aprobada).';
         if (n === 'NotSupportedError') return 'Este navegador o dispositivo no permite usar huella o rostro.';
@@ -33560,7 +33587,7 @@
           try {
             credencial = await firmarConBiometria();
           } catch (eFirma) {
-            mensajeLoginBiometria('❌ ' + escapeHTML(textoErrorWebAuthn(eFirma)));
+            mensajeLoginBiometria('❌ ' + escapeHTML(textoErrorWebAuthn(eFirma, 'acceso')).replace(/\n/g, '<br>'));
             return;
           }
           if (btn) btn.textContent = '⏳ Verificando…';
@@ -33624,6 +33651,9 @@
         estado.aprobados = Number(r.aprobados) || 0;
         btn.disabled = false;
         btn.textContent = '🔐 Registrar';
+        // Sin huella, rostro ni bloqueo de pantalla en el dispositivo: se
+        // avisa antes de intentar (en una PC puede seguir con el QR del celular).
+        if (plataformaBiometricaLista === false) pintarMsgModalBiometria('ℹ️ ' + escapeHTML(AVISO_SIN_HUELLA_EN_DISPOSITIVO));
       }
       window.confirmarRegistroBiometria = async function() {
         var st = registroBiometriaEstado;
@@ -33654,7 +33684,7 @@
         } catch (eCrear) {
           btn.disabled = false;
           btn.textContent = '🔐 Registrar';
-          pintarMsgModalBiometria('❌ ' + escapeHTML(textoErrorWebAuthn(eCrear)));
+          pintarMsgModalBiometria('❌ ' + escapeHTML(textoErrorWebAuthn(eCrear, 'registro')));
           return;
         }
         btn.textContent = '⏳ Guardando…';
@@ -33853,6 +33883,7 @@
         if (!zona) return;
         zona.classList.toggle('hidden', !biometriaDisponible());
         if (!biometriaDisponible()) return;
+        revisarPlataformaBiometrica();
         prepararRetoAccesoBiometria(true);
         setInterval(function() { if (loginVisible() && !loginBiometriaEnCurso) prepararRetoAccesoBiometria(false); }, 60000);
       }
