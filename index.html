@@ -1266,6 +1266,12 @@
     background: none; border: none; box-shadow: none; padding: 4px 6px; min-height: 0;
     color: var(--gray-500); font-size: 12.5px; text-decoration: underline; cursor: pointer; white-space: nowrap;
   }
+  #login .login-solo-huella { text-align: center; margin: 2px 0 4px; width: 100%; }
+  #login .login-solo-huella-icono { font-size: 40px; line-height: 1; margin-bottom: 8px; }
+  #login .login-solo-huella-texto { margin: 0; font-weight: 600; color: var(--primary); font-size: 15px; }
+  #login .login-solo-huella-usuario { margin: 4px 0 0; font-size: 12.5px; color: var(--gray-500); }
+  #login.modo-solo-huella > .flex, #login.modo-solo-huella #btnRegistrarBiometriaLogin { display: none !important; }
+  #login:not(.modo-solo-huella) #btnOtroUsuarioLogin { display: none !important; }
   #modalBiometria {
     position: fixed; top: 0; left: 0; width: 100%; height: 100%;
     background: var(--modal-overlay-bg);
@@ -1284,6 +1290,27 @@
   }
   #modalBiometria .modal-header h3 { margin: 0; font-size: 1.1rem; font-family: var(--font-display); font-weight: 700; color: var(--modal-text); }
   #modalBiometria .modal-body { overflow: auto; }
+  /* Tabla "Acceso con huella o rostro" (Colaboradores): en computadora va al
+     ancho de su recuadro, sin barra horizontal; los datos bajan de renglón y
+     los botones se reparten el ancho de su celda (en celular, tarjetas). */
+  @media (min-width: 769px) {
+    #seccionBiometriaAdmin .table-wrapper { overflow-x: hidden; }
+    #tablaBiometriaAdmin { table-layout: fixed; width: 100% !important; min-width: 0 !important; max-width: 100% !important; }
+    #tablaBiometriaAdmin th, #tablaBiometriaAdmin td { white-space: normal !important; overflow-wrap: break-word; word-break: normal; padding: 8px 6px; font-size: 13px; vertical-align: middle; }
+    #tablaBiometriaAdmin th:nth-child(1) { width: 8%; }
+    #tablaBiometriaAdmin th:nth-child(2) { width: 14%; }
+    #tablaBiometriaAdmin th:nth-child(3) { width: 14%; }
+    #tablaBiometriaAdmin th:nth-child(4) { width: 13%; }
+    #tablaBiometriaAdmin th:nth-child(5) { width: 11%; }
+    #tablaBiometriaAdmin th:nth-child(6) { width: 12%; }
+    #tablaBiometriaAdmin th:nth-child(7) { width: 12%; }
+    #tablaBiometriaAdmin th:nth-child(8) { width: 16%; }
+    #tablaBiometriaAdmin .bio-acciones { display: flex; flex-wrap: wrap; gap: 6px; }
+    #tablaBiometriaAdmin .bio-acciones button { flex: 1 1 100%; min-width: 0; max-width: 100%; margin: 0; padding: 6px 4px; font-size: 12px; white-space: nowrap; min-height: 32px; overflow: hidden; text-overflow: ellipsis; }
+  }
+  @media (min-width: 769px) and (max-width: 1100px) {
+    #tablaBiometriaAdmin th, #tablaBiometriaAdmin td { font-size: 12px; padding: 8px 4px; }
+  }
   #login .alert {
     margin-top: 10px;
     border-radius: 10px;
@@ -3915,6 +3942,12 @@
         </div>
         <h2>Bienvenido</h2>
         <p class="login-subtitle">Sistema de Gestión de Órdenes de Compra</p>
+        <!-- Dispositivo con huella o rostro ya registrado: solo se pide la huella (sin usuario ni contraseña). -->
+        <div id="loginSoloHuella" class="login-solo-huella hidden">
+          <div class="login-solo-huella-icono">🔐</div>
+          <p id="loginSoloHuellaTexto" class="login-solo-huella-texto">Coloca tu huella o rostro para entrar</p>
+          <p id="loginSoloHuellaUsuario" class="login-solo-huella-usuario"></p>
+        </div>
         <div class="flex">
           <input id="usuario" placeholder="Usuario" oninput="this.value = this.value.toUpperCase();" autocapitalize="characters" autocorrect="off" spellcheck="false">
           <input id="password" type="password" placeholder="Contraseña">
@@ -3923,6 +3956,7 @@
         <div id="loginBiometriaZona" class="login-biometria hidden">
           <button id="btnLoginBiometria" type="button" onclick="window.loginBiometria()">🔐 Entrar con huella o rostro</button>
           <button id="btnRegistrarBiometriaLogin" type="button" class="link-biometria" onclick="window.registrarBiometriaDesdeLogin()">Registrar huella o rostro en este dispositivo</button>
+          <button id="btnOtroUsuarioLogin" type="button" class="link-biometria" onclick="window.usarOtroUsuarioLogin()">Usar contraseña u otro usuario</button>
         </div>
         <div id="error" class="alert hidden"></div>
       </div>
@@ -33455,6 +33489,47 @@
       var dispositivosBiometriaCache = [];
       var modoConfirmacionAdminBio = 'password'; // 'biometria' | 'password' | 'otro_sitio'
 
+      // Este dispositivo ya tiene huella o rostro registrado: se recuerda (en
+      // el navegador) el usuario y la llave, para pedir solo la huella al
+      // abrir el sistema, sin usuario, contraseña ni botones.
+      var CLAVE_BIO_DISPOSITIVO = 'extinet_bio_dispositivo';
+      var CLAVE_BIO_SALIDA = 'extinet_bio_salida'; // recién cerró sesión: no se pide sola
+      function leerDispositivoBiometria() {
+        try {
+          var v = JSON.parse(localStorage.getItem(CLAVE_BIO_DISPOSITIVO) || 'null');
+          return v && v.credId && v.usuario ? v : null;
+        } catch (e) { return null; }
+      }
+      function guardarDispositivoBiometria(datos) {
+        try {
+          localStorage.setItem(CLAVE_BIO_DISPOSITIVO, JSON.stringify({ usuario: String(datos.usuario || '').toUpperCase(), credId: datos.credId, transports: datos.transports || [], t: Date.now() }));
+        } catch (e) {}
+      }
+      function olvidarDispositivoBiometria() {
+        try { localStorage.removeItem(CLAVE_BIO_DISPOSITIVO); } catch (e) {}
+      }
+      function enModoSoloHuella() {
+        var l = document.getElementById('login');
+        return !!(l && l.classList.contains('modo-solo-huella'));
+      }
+      function modoSoloHuella(activo, texto) {
+        var l = document.getElementById('login');
+        if (!l) return;
+        l.classList.toggle('modo-solo-huella', !!activo);
+        document.getElementById('loginSoloHuella').classList.toggle('hidden', !activo);
+        if (activo) {
+          var g = leerDispositivoBiometria();
+          document.getElementById('loginSoloHuellaUsuario').textContent = g ? 'Usuario: ' + g.usuario : '';
+          if (texto) document.getElementById('loginSoloHuellaTexto').textContent = texto;
+        }
+      }
+      window.usarOtroUsuarioLogin = function() {
+        modoSoloHuella(false);
+        document.getElementById('error').classList.add('hidden');
+        var u = document.getElementById('usuario');
+        if (u) u.focus();
+      };
+
       function biometriaDisponible() {
         return !!(window.isSecureContext && window.PublicKeyCredential && navigator.credentials && typeof navigator.credentials.get === 'function' && typeof navigator.credentials.create === 'function');
       }
@@ -33556,16 +33631,17 @@
         return retoAccesoBiometria;
       }
       // Pide la huella o el rostro y regresa la firma (la comprueba el servidor).
-      async function firmarConBiometria() {
+      async function firmarConBiometria(permitidas) {
         var reto = await prepararRetoAccesoBiometria(false);
         if (!reto) {
           var r0 = await invocarBiometria({ accion: 'reto' });
           throw new Error(r0 && r0.mensaje ? r0.mensaje : 'No se pudo preparar la verificación de huella o rostro.');
         }
         retoAccesoBiometria = null; // un reto sirve una sola vez
-        var cred = await navigator.credentials.get({ publicKey: { challenge: bytesDesdeB64url(reto.reto), rpId: reto.rpId, userVerification: 'required', timeout: 60000, allowCredentials: [] } });
+        var cred = await navigator.credentials.get({ publicKey: { challenge: bytesDesdeB64url(reto.reto), rpId: reto.rpId, userVerification: 'required', timeout: 60000, allowCredentials: permitidas || [] } });
         if (!cred) throw new Error('No se recibió la huella o el rostro.');
         return {
+          adjunto: cred.authenticatorAttachment || '',
           id: cred.id,
           rawId: b64urlDesdeBytes(cred.rawId),
           clientDataJSON: b64urlDesdeBytes(cred.response.clientDataJSON),
@@ -33575,27 +33651,49 @@
         };
       }
 
-      window.loginBiometria = async function() {
+      window.loginBiometria = async function(opciones) {
         if (loginBiometriaEnCurso) return;
+        var automatico = !!(opciones && opciones.automatico);
         var btn = document.getElementById('btnLoginBiometria');
         if (!biometriaDisponible()) { mensajeLoginBiometria('❌ Este navegador o dispositivo no permite usar huella o rostro.'); return; }
         loginBiometriaEnCurso = true;
         if (btn) { btn.disabled = true; btn.textContent = '⏳ Esperando huella o rostro…'; }
         document.getElementById('error').classList.add('hidden');
         try {
+          // En la pantalla de solo huella se pide directo la llave de este
+          // dispositivo (sin lista de cuentas); si no, el navegador muestra
+          // las llaves que tenga (o el QR para usar el celular).
+          var g = enModoSoloHuella() ? leerDispositivoBiometria() : null;
+          var permitidas = g ? [{ type: 'public-key', id: bytesDesdeB64url(g.credId), transports: g.transports && g.transports.length ? g.transports : undefined }] : [];
+          if (g && !(g.transports && g.transports.length)) delete permitidas[0].transports;
           var credencial;
           try {
-            credencial = await firmarConBiometria();
+            credencial = await firmarConBiometria(permitidas);
           } catch (eFirma) {
+            if (automatico && eFirma && eFirma.name === 'NotAllowedError') {
+              // Al abrir, el navegador no mostró la huella (cancelada o requiere
+              // tocar la pantalla, como en iPhone): queda un solo botón.
+              modoSoloHuella(true, 'Toca el botón para entrar con tu huella o rostro');
+              return;
+            }
             mensajeLoginBiometria('❌ ' + escapeHTML(textoErrorWebAuthn(eFirma, 'acceso')).replace(/\n/g, '<br>'));
             return;
           }
           if (btn) btn.textContent = '⏳ Verificando…';
+          var adjunto = credencial.adjunto;
+          delete credencial.adjunto;
           var r = await invocarBiometria({ accion: 'acceso', credencial: credencial });
           if (!r || !r.ok) {
+            if (r && (r.codigo === 'NO_REGISTRADA' || r.codigo === 'NO_AUTORIZADA')) {
+              olvidarDispositivoBiometria();
+              modoSoloHuella(false);
+            } else if (r && r.codigo === 'PENDIENTE') {
+              modoSoloHuella(false);
+            }
             mensajeLoginBiometria((r && r.codigo === 'PENDIENTE' ? '⏳ ' : '❌ ') + escapeHTML((r && r.mensaje) || 'No se pudo comprobar la huella o el rostro.'));
             return;
           }
+          guardarDispositivoBiometria({ usuario: r.usuario.usuario, credId: credencial.id, transports: adjunto === 'platform' ? ['internal'] : (adjunto === 'cross-platform' ? ['hybrid'] : []) });
           await window.login({ usuarioBiometria: r.usuario });
         } finally {
           loginBiometriaEnCurso = false;
@@ -33713,6 +33811,9 @@
         }
         st.password = null;
         st.opciones = null;
+        // Este dispositivo queda recordado: cuando el Administrador lo apruebe,
+        // al abrir el sistema solo se pedirá la huella o el rostro.
+        guardarDispositivoBiometria({ usuario: r.usuario, credId: cred.id, transports: cred.response.getTransports ? cred.response.getTransports() : [] });
         btn.classList.add('hidden');
         document.getElementById('btnModalBiometriaAhoraNo').textContent = 'Cerrar';
         var aviso = await avisarSolicitudBiometria(r);
@@ -33760,7 +33861,9 @@
       function fechaHoraBio(f) {
         if (!f) return '—';
         var d = new Date(f);
-        return isNaN(d.getTime()) ? '—' : d.toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        if (isNaN(d.getTime())) return '—';
+        // Fecha y hora en renglones aparte: así no se parten a la mitad en pantallas angostas.
+        return d.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) + '<br>' + d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
       }
       var ETIQUETA_ESTADO_BIO = { PENDIENTE: '⏳ PENDIENTE', APROBADO: '✅ APROBADO', RECHAZADO: '❌ RECHAZADO', QUITADO: '🗑️ QUITADO' };
       window.cargarDispositivosBiometria = async function() {
@@ -33798,20 +33901,20 @@
         cuerpo.innerHTML = dispositivosBiometriaCache.map(function(d) {
           var acciones = '—';
           if (d.estado === 'PENDIENTE') {
-            acciones = '<button class="success" onclick="window.accionBiometriaAdmin(' + Number(d.id) + ', \'aprobar\')">✅ Aprobar</button> ' +
-              '<button class="danger" onclick="window.accionBiometriaAdmin(' + Number(d.id) + ', \'rechazar\')">❌ Rechazar</button>';
+            acciones = '<div class="bio-acciones"><button class="success" onclick="window.accionBiometriaAdmin(' + Number(d.id) + ', \'aprobar\')">✅ Aprobar</button>' +
+              '<button class="danger" onclick="window.accionBiometriaAdmin(' + Number(d.id) + ', \'rechazar\')">❌ Rechazar</button></div>';
           } else if (d.estado === 'APROBADO') {
-            acciones = '<button class="danger" onclick="window.accionBiometriaAdmin(' + Number(d.id) + ', \'quitar\')">🗑️ Quitar</button>';
+            acciones = '<div class="bio-acciones"><button class="danger" onclick="window.accionBiometriaAdmin(' + Number(d.id) + ', \'quitar\')">🗑️ Quitar</button></div>';
           }
           return '<tr>' +
             '<td>' + escapeHTML(d.usuario || '') + '</td>' +
             '<td>' + escapeHTML(d.dispositivo || '—') + '</td>' +
-            '<td>' + escapeHTML(d.rp_id || '') + '</td>' +
+            '<td>' + escapeHTML(d.rp_id || '').replace(/\./g, '.<wbr>') + '</td>' +
             '<td>' + (ETIQUETA_ESTADO_BIO[d.estado] || escapeHTML(d.estado || '')) + '</td>' +
             '<td>' + fechaHoraBio(d.creado_en) + '</td>' +
-            '<td>' + (d.revisado_por ? escapeHTML(d.revisado_por) + ' · ' + fechaHoraBio(d.revisado_en) : '—') + '</td>' +
+            '<td>' + (d.revisado_por ? escapeHTML(d.revisado_por) + '<br>' + fechaHoraBio(d.revisado_en) : '—') + '</td>' +
             '<td>' + fechaHoraBio(d.ultimo_uso) + '</td>' +
-            '<td style="white-space:nowrap;">' + acciones + '</td>' +
+            '<td>' + acciones + '</td>' +
             '</tr>';
         }).join('');
         if (msg && msg.dataset.limpiar === '1') { msg.innerHTML = ''; msg.dataset.limpiar = ''; }
@@ -33878,13 +33981,32 @@
         await window.cargarDispositivosBiometria();
       };
 
+      // Al abrir el sistema en un dispositivo con huella o rostro registrado:
+      // solo se pide la huella y entra (también con links de Telegram o QR).
+      // Recién cerrada la sesión no se pide sola: queda el botón.
+      async function entrarConHuellaAlAbrir() {
+        var salida = false;
+        try { salida = sessionStorage.getItem(CLAVE_BIO_SALIDA) === '1'; sessionStorage.removeItem(CLAVE_BIO_SALIDA); } catch (e) {}
+        if (salida) {
+          modoSoloHuella(true, 'Toca el botón para entrar con tu huella o rostro');
+          prepararRetoAccesoBiometria(true);
+          return;
+        }
+        modoSoloHuella(true, 'Coloca tu huella o rostro para entrar');
+        await window.loginBiometria({ automatico: true });
+      }
+
       function inicializarLoginBiometria() {
         var zona = document.getElementById('loginBiometriaZona');
         if (!zona) return;
         zona.classList.toggle('hidden', !biometriaDisponible());
         if (!biometriaDisponible()) return;
         revisarPlataformaBiometrica();
-        prepararRetoAccesoBiometria(true);
+        if (leerDispositivoBiometria()) {
+          entrarConHuellaAlAbrir();
+        } else {
+          prepararRetoAccesoBiometria(true);
+        }
         setInterval(function() { if (loginVisible() && !loginBiometriaEnCurso) prepararRetoAccesoBiometria(false); }, 60000);
       }
 
@@ -34528,6 +34650,8 @@
           window.mostrarMenuMaestroPrincipal();
           return;
         }
+        // Huella o rostro: recién cerrada la sesión no se vuelve a pedir sola.
+        try { sessionStorage.setItem('extinet_bio_salida', '1'); } catch (eSalida) {}
         location.reload();
       };
 
