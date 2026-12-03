@@ -1253,6 +1253,37 @@
     background: linear-gradient(135deg, #0f2547, #1e4a7a);
   }
   #login .flex button:active { transform: translateY(0); box-shadow: 0 2px 8px rgba(11, 26, 51, 0.15); }
+  /* Acceso con huella o rostro (02/12/2026): botón secundario (contorno) y liga para registrar el dispositivo. */
+  #login .login-biometria { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; margin-top: 12px; }
+  #login .login-biometria #btnLoginBiometria {
+    min-height: 44px; width: 100%; max-width: 400px; padding: 10px 20px; border-radius: 10px;
+    border: 1.5px solid var(--primary); background: white; color: var(--primary);
+    font-weight: 600; font-size: 14px; letter-spacing: .3px; cursor: pointer; white-space: nowrap; box-shadow: none;
+  }
+  #login .login-biometria #btnLoginBiometria:hover { background: var(--gray-50); }
+  #login .login-biometria #btnLoginBiometria:disabled { opacity: .7; cursor: wait; }
+  #login .login-biometria .link-biometria {
+    background: none; border: none; box-shadow: none; padding: 4px 6px; min-height: 0;
+    color: var(--gray-500); font-size: 12.5px; text-decoration: underline; cursor: pointer; white-space: nowrap;
+  }
+  #modalBiometria {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: var(--modal-overlay-bg);
+    backdrop-filter: blur(var(--modal-overlay-blur)); -webkit-backdrop-filter: blur(var(--modal-overlay-blur));
+    z-index: 3000; display: none; align-items: flex-start; justify-content: center; padding: 16px; box-sizing: border-box;
+  }
+  #modalBiometria.active { display: flex; }
+  #modalBiometria .modal-content {
+    background: var(--modal-surface); border-radius: var(--modal-radius); border: 1px solid var(--modal-border); box-shadow: var(--modal-shadow);
+    padding: 18px; width: 100%; max-width: 560px; max-height: 92vh; display: flex; flex-direction: column; box-sizing: border-box;
+    animation: modalContentIn .32s cubic-bezier(.16,1,.3,1) both;
+  }
+  #modalBiometria .modal-header {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px;
+    border-bottom: 2px solid var(--modal-accent); padding-bottom: 12px;
+  }
+  #modalBiometria .modal-header h3 { margin: 0; font-size: 1.1rem; font-family: var(--font-display); font-weight: 700; color: var(--modal-text); }
+  #modalBiometria .modal-body { overflow: auto; }
   #login .alert {
     margin-top: 10px;
     border-radius: 10px;
@@ -3889,6 +3920,10 @@
           <input id="password" type="password" placeholder="Contraseña">
           <button id="btnLogin" type="button">Ingresar</button>
         </div>
+        <div id="loginBiometriaZona" class="login-biometria hidden">
+          <button id="btnLoginBiometria" type="button" onclick="window.loginBiometria()">🔐 Entrar con huella o rostro</button>
+          <button id="btnRegistrarBiometriaLogin" type="button" class="link-biometria" onclick="window.registrarBiometriaDesdeLogin()">Registrar huella o rostro en este dispositivo</button>
+        </div>
         <div id="error" class="alert hidden"></div>
       </div>
     </div>
@@ -4599,6 +4634,34 @@
           </table>
         </div>
         <div id="msgColaboradores"></div>
+        <!-- Acceso con huella o rostro (02/12/2026): el Administrador aprueba
+             cada dispositivo nuevo, lo rechaza o lo quita. -->
+        <div id="seccionBiometriaAdmin" style="margin-top:22px;">
+          <h3 style="margin:0 0 6px;">🔐 Acceso con huella o rostro</h3>
+          <p class="text-muted" style="margin:0 0 10px;font-size:13px;">Cada dispositivo nuevo queda pendiente hasta que lo apruebas. Con un dispositivo aprobado, el usuario ya no entra con su contraseña: solo con su huella o rostro. Si le quitas todos sus dispositivos aprobados, vuelve a entrar con su contraseña.</p>
+          <div id="biometriaAdminPasswordZona" class="flex hidden" style="margin-bottom:10px;">
+            <input id="biometriaAdminPassword" type="password" autocomplete="current-password" placeholder="Tu contraseña de Administrador (para confirmar)">
+          </div>
+          <div id="resumenBiometriaAdmin" class="text-muted" style="font-size:13px;margin-bottom:8px;"></div>
+          <div class="table-wrapper">
+            <table id="tablaBiometriaAdmin">
+              <thead>
+                <tr>
+                  <th>Usuario</th>
+                  <th>Dispositivo</th>
+                  <th>Sitio</th>
+                  <th>Estado</th>
+                  <th>Solicitado</th>
+                  <th>Revisó</th>
+                  <th>Último acceso</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="cuerpoBiometriaAdmin"></tbody>
+            </table>
+          </div>
+          <div id="msgBiometriaAdmin"></div>
+        </div>
       </div>
 
       <!-- ===== MÓDULO INVENTARIO (exclusivo Administrador) ===== -->
@@ -7406,6 +7469,40 @@
   </div>
 
   <!-- ===== MODAL: EDITAR PRODUCTOS DE UNA OC (solo Administrador) ===== -->
+  <!-- Registro de la huella o rostro de este dispositivo (02/12/2026).
+       Queda PENDIENTE hasta que el Administrador lo aprueba. -->
+  <div id="modalBiometria">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>🔐 Huella o rostro en este dispositivo</h3>
+        <div class="pdfPreview-btn-group">
+          <button onclick="window.cerrarRegistroBiometria()">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <p id="modalBiometriaTexto" style="margin:0 0 12px;"></p>
+        <div class="grupo-formulario">
+          <div class="flex">
+            <label style="font-weight:500;flex:0.3;min-width:100px;">Usuario:</label>
+            <input id="modalBiometriaUsuario" readonly style="flex:1.5;">
+          </div>
+        </div>
+        <div class="grupo-formulario">
+          <div class="flex">
+            <label for="modalBiometriaDispositivo" style="font-weight:500;flex:0.3;min-width:100px;">Dispositivo:</label>
+            <input id="modalBiometriaDispositivo" maxlength="80" style="flex:1.5;" placeholder="Ej. CELULAR DE TRABAJO">
+          </div>
+          <p class="text-muted" style="margin:4px 0 0;font-size:12px;">ℹ️ Así lo verá el Administrador al aprobarlo. En una computadora sin lector de huella ni Windows Hello, el navegador muestra un QR para confirmar con tu celular (la computadora necesita Bluetooth).</p>
+        </div>
+        <div id="modalBiometriaMsg"></div>
+        <div style="display:flex;gap:10px;margin-top:12px;">
+          <button id="btnModalBiometriaAhoraNo" type="button" style="width:50%;white-space:nowrap;" onclick="window.cerrarRegistroBiometria()">Ahora no</button>
+          <button id="btnModalBiometriaRegistrar" type="button" class="success" style="width:50%;white-space:nowrap;" onclick="window.confirmarRegistroBiometria()" disabled>⏳ Preparando…</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="editarProductosOCModal">
     <div class="modal-content">
       <div class="modal-header">
@@ -15454,6 +15551,7 @@
           });
           llenarFiltrosColaboradores();
           window.renderTablaColaboradores();
+          window.cargarDispositivosBiometria();
         } catch (e) {
           console.error('Error cargando colaboradores:', e);
           cuerpo.innerHTML = '<tr><td colspan="10">❌ Error al cargar colaboradores: ' + escapeHTML(e.message) + '</td></tr>';
@@ -33338,9 +33436,431 @@
       };
 
       // ============================================================
+      // ACCESO CON HUELLA O ROSTRO (WebAuthn / passkeys, 02/12/2026)
+      // ============================================================
+      // Cada usuario registra su huella o rostro en cada dispositivo
+      // (celular, computadora con lector o Windows Hello; en una PC sin
+      // lector el navegador muestra un QR para confirmar con su celular).
+      // El registro pide usuario y contraseña y queda PENDIENTE hasta que
+      // el Administrador lo aprueba (Colaboradores > Acceso con huella o
+      // rostro). Con un dispositivo APROBADO la contraseña ya no deja
+      // entrar (login_verificar responde REQUIERE_BIOMETRIA): solo la
+      // huella o el rostro. La firma se comprueba en el servidor (función
+      // Edge "biometria"); la página nunca ve llaves privadas ni decide
+      // por sí sola quién entra. Requiere biometria_acceso.sql.
+      var FUNCION_BIOMETRIA = 'biometria';
+      var retoAccesoBiometria = null;      // { reto, rpId, t } reto de un solo uso, pedido antes del clic (iPhone)
+      var registroBiometriaEstado = null;  // { usuario, password, opciones, origen, aprobados }
+      var loginBiometriaEnCurso = false;
+      var dispositivosBiometriaCache = [];
+      var modoConfirmacionAdminBio = 'password'; // 'biometria' | 'password' | 'otro_sitio'
+
+      function biometriaDisponible() {
+        return !!(window.isSecureContext && window.PublicKeyCredential && navigator.credentials && typeof navigator.credentials.get === 'function' && typeof navigator.credentials.create === 'function');
+      }
+      function b64urlDesdeBytes(buf) {
+        var u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+        var s = '';
+        for (var i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+        return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+      function bytesDesdeB64url(txt) {
+        var b = String(txt || '').replace(/-/g, '+').replace(/_/g, '/');
+        var bin = atob(b + '==='.slice((b.length + 3) % 4));
+        var u = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        return u;
+      }
+      function nombreDispositivoBiometria() {
+        var ua = navigator.userAgent || '';
+        var so = /iPhone/.test(ua) ? 'IPHONE' : /iPad/.test(ua) ? 'IPAD' : /Android/.test(ua) ? 'ANDROID' : /Windows/.test(ua) ? 'WINDOWS' : /Macintosh|Mac OS X/.test(ua) ? 'MAC' : /Linux/.test(ua) ? 'LINUX' : 'DISPOSITIVO';
+        var nav = /Edg\//.test(ua) ? 'EDGE' : /OPR\//.test(ua) ? 'OPERA' : /CriOS|Chrome\//.test(ua) ? 'CHROME' : /FxiOS|Firefox\//.test(ua) ? 'FIREFOX' : /Safari\//.test(ua) ? 'SAFARI' : '';
+        return so + (nav ? ' ' + nav : '');
+      }
+      function textoErrorWebAuthn(e) {
+        var n = e && e.name;
+        if (n === 'NotAllowedError') return 'Se canceló, se agotó el tiempo o no se reconoció la huella o el rostro. Vuelve a intentarlo.';
+        if (n === 'InvalidStateError') return 'Este dispositivo ya tiene registrada la huella o rostro de este usuario (pendiente o aprobada).';
+        if (n === 'NotSupportedError') return 'Este navegador o dispositivo no permite usar huella o rostro.';
+        if (n === 'SecurityError') return 'El navegador no permitió usar la huella o el rostro en este sitio.';
+        if (n === 'AbortError') return 'Se canceló la solicitud de huella o rostro.';
+        return (e && e.message) ? e.message : String(e);
+      }
+      // Llama a la función Edge; siempre regresa { ok, codigo, mensaje, ... }.
+      async function invocarBiometria(cuerpo) {
+        try {
+          if (!supabase.functions || typeof supabase.functions.invoke !== 'function') {
+            return { ok: false, codigo: 'CONEXION', mensaje: 'La verificación de huella o rostro no está disponible en este navegador.' };
+          }
+          var r = await supabase.functions.invoke(FUNCION_BIOMETRIA, { body: cuerpo });
+          if (r.error) {
+            try {
+              if (r.error.context && typeof r.error.context.json === 'function') {
+                var j = await r.error.context.json();
+                if (j && j.mensaje) return j;
+              }
+            } catch (eJson) {}
+            return { ok: false, codigo: 'CONEXION', mensaje: 'No se pudo comunicar con la verificación de huella o rostro (' + (r.error.message || r.error) + ').' };
+          }
+          var d = r.data;
+          if (typeof d === 'string') { try { d = JSON.parse(d); } catch (eTxt) {} }
+          return d && typeof d === 'object' ? d : { ok: false, codigo: 'CONEXION', mensaje: 'La verificación de huella o rostro no respondió.' };
+        } catch (e) {
+          return { ok: false, codigo: 'CONEXION', mensaje: 'No se pudo comunicar con la verificación de huella o rostro (' + (e && e.message ? e.message : e) + ').' };
+        }
+      }
+      function loginVisible() {
+        var c = document.getElementById('loginContainer');
+        return !!(c && c.style.display !== 'none' && !document.getElementById('login').classList.contains('hidden'));
+      }
+      function mensajeLoginBiometria(html) {
+        var errorDiv = document.getElementById('error');
+        if (!errorDiv) return;
+        errorDiv.classList.remove('hidden');
+        errorDiv.innerHTML = html;
+      }
+      // El reto se pide antes del clic: en iPhone el navegador solo muestra la
+      // huella o el rostro si se pide justo después de tocar el botón.
+      async function prepararRetoAccesoBiometria(forzar) {
+        if (!biometriaDisponible()) return null;
+        if (!forzar && retoAccesoBiometria && Date.now() - retoAccesoBiometria.t < 240000) return retoAccesoBiometria;
+        var r = await invocarBiometria({ accion: 'reto' });
+        retoAccesoBiometria = r && r.ok ? { reto: r.reto, rpId: r.rpId, t: Date.now() } : null;
+        return retoAccesoBiometria;
+      }
+      // Pide la huella o el rostro y regresa la firma (la comprueba el servidor).
+      async function firmarConBiometria() {
+        var reto = await prepararRetoAccesoBiometria(false);
+        if (!reto) {
+          var r0 = await invocarBiometria({ accion: 'reto' });
+          throw new Error(r0 && r0.mensaje ? r0.mensaje : 'No se pudo preparar la verificación de huella o rostro.');
+        }
+        retoAccesoBiometria = null; // un reto sirve una sola vez
+        var cred = await navigator.credentials.get({ publicKey: { challenge: bytesDesdeB64url(reto.reto), rpId: reto.rpId, userVerification: 'required', timeout: 60000, allowCredentials: [] } });
+        if (!cred) throw new Error('No se recibió la huella o el rostro.');
+        return {
+          id: cred.id,
+          rawId: b64urlDesdeBytes(cred.rawId),
+          clientDataJSON: b64urlDesdeBytes(cred.response.clientDataJSON),
+          authenticatorData: b64urlDesdeBytes(cred.response.authenticatorData),
+          signature: b64urlDesdeBytes(cred.response.signature),
+          userHandle: cred.response.userHandle ? b64urlDesdeBytes(cred.response.userHandle) : null
+        };
+      }
+
+      window.loginBiometria = async function() {
+        if (loginBiometriaEnCurso) return;
+        var btn = document.getElementById('btnLoginBiometria');
+        if (!biometriaDisponible()) { mensajeLoginBiometria('❌ Este navegador o dispositivo no permite usar huella o rostro.'); return; }
+        loginBiometriaEnCurso = true;
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ Esperando huella o rostro…'; }
+        document.getElementById('error').classList.add('hidden');
+        try {
+          var credencial;
+          try {
+            credencial = await firmarConBiometria();
+          } catch (eFirma) {
+            mensajeLoginBiometria('❌ ' + escapeHTML(textoErrorWebAuthn(eFirma)));
+            return;
+          }
+          if (btn) btn.textContent = '⏳ Verificando…';
+          var r = await invocarBiometria({ accion: 'acceso', credencial: credencial });
+          if (!r || !r.ok) {
+            mensajeLoginBiometria((r && r.codigo === 'PENDIENTE' ? '⏳ ' : '❌ ') + escapeHTML((r && r.mensaje) || 'No se pudo comprobar la huella o el rostro.'));
+            return;
+          }
+          await window.login({ usuarioBiometria: r.usuario });
+        } finally {
+          loginBiometriaEnCurso = false;
+          if (btn) { btn.disabled = false; btn.textContent = '🔐 Entrar con huella o rostro'; }
+          if (loginVisible()) prepararRetoAccesoBiometria(true);
+        }
+      };
+
+      // ----- Registro del dispositivo -----
+      window.registrarBiometriaDesdeLogin = function() {
+        var u = (document.getElementById('usuario').value || '').trim().toUpperCase();
+        var p = (document.getElementById('password').value || '').trim();
+        if (!biometriaDisponible()) { mensajeLoginBiometria('❌ Este navegador o dispositivo no permite usar huella o rostro.'); return; }
+        if (!u || !p) {
+          mensajeLoginBiometria('ℹ️ Escribe tu usuario y contraseña y vuelve a tocar «Registrar huella o rostro en este dispositivo».');
+          return;
+        }
+        document.getElementById('error').classList.add('hidden');
+        abrirRegistroBiometria(u, p, 'login');
+      };
+      function pintarMsgModalBiometria(html, tipo) {
+        var m = document.getElementById('modalBiometriaMsg');
+        if (!m) return;
+        m.innerHTML = html ? '<div class="' + (tipo === 'ok' ? 'success-msg' : 'alert') + '" style="margin-top:10px;white-space:pre-line;">' + html + '</div>' : '';
+      }
+      async function abrirRegistroBiometria(usuario, password, origen) {
+        var estado = { usuario: usuario, password: password, opciones: null, origen: origen, aprobados: 0 };
+        registroBiometriaEstado = estado;
+        var texto = document.getElementById('modalBiometriaTexto');
+        if (texto) {
+          texto.textContent = origen === 'sesion'
+            ? 'Protege tu acceso: registra tu huella o rostro en este dispositivo. Cuando el Administrador lo apruebe, entrarás solo con tu huella o rostro (tu contraseña ya no te dejará entrar).'
+            : 'Registra tu huella o rostro en este dispositivo. El Administrador debe aprobarlo; después entrarás con tu huella o rostro, sin contraseña.';
+        }
+        document.getElementById('modalBiometriaUsuario').value = usuario;
+        document.getElementById('modalBiometriaDispositivo').value = nombreDispositivoBiometria();
+        var btn = document.getElementById('btnModalBiometriaRegistrar');
+        btn.classList.remove('hidden');
+        btn.disabled = true;
+        btn.textContent = '⏳ Preparando…';
+        document.getElementById('btnModalBiometriaAhoraNo').textContent = 'Ahora no';
+        pintarMsgModalBiometria('');
+        document.getElementById('modalBiometria').classList.add('active');
+        // Se pide antes del clic (iPhone): opciones con el reto, ya con la contraseña verificada.
+        var r = await invocarBiometria({ accion: 'registro_opciones', usuario: usuario, password: password });
+        if (registroBiometriaEstado !== estado) return; // se cerró la ventana
+        if (!r || !r.ok) {
+          btn.textContent = '🔐 Registrar';
+          pintarMsgModalBiometria('❌ ' + escapeHTML((r && r.mensaje) || 'No se pudo preparar el registro.'));
+          return;
+        }
+        estado.opciones = r.opciones;
+        estado.aprobados = Number(r.aprobados) || 0;
+        btn.disabled = false;
+        btn.textContent = '🔐 Registrar';
+      }
+      window.confirmarRegistroBiometria = async function() {
+        var st = registroBiometriaEstado;
+        if (!st || !st.opciones) return;
+        var o = st.opciones;
+        var btn = document.getElementById('btnModalBiometriaRegistrar');
+        var publicKey = {
+          challenge: bytesDesdeB64url(o.challenge),
+          rp: o.rp,
+          user: { id: bytesDesdeB64url(o.user.id), name: o.user.name, displayName: o.user.displayName },
+          pubKeyCredParams: o.pubKeyCredParams,
+          timeout: o.timeout || 120000,
+          attestation: o.attestation || 'none',
+          authenticatorSelection: o.authenticatorSelection,
+          excludeCredentials: (o.excludeCredentials || []).map(function(c) {
+            var ex = { type: 'public-key', id: bytesDesdeB64url(c.id) };
+            if (c.transports && c.transports.length) ex.transports = c.transports;
+            return ex;
+          })
+        };
+        btn.disabled = true;
+        btn.textContent = '⏳ Esperando…';
+        pintarMsgModalBiometria('');
+        var cred;
+        try {
+          cred = await navigator.credentials.create({ publicKey: publicKey });
+          if (!cred) throw new Error('No se recibió la huella o el rostro.');
+        } catch (eCrear) {
+          btn.disabled = false;
+          btn.textContent = '🔐 Registrar';
+          pintarMsgModalBiometria('❌ ' + escapeHTML(textoErrorWebAuthn(eCrear)));
+          return;
+        }
+        btn.textContent = '⏳ Guardando…';
+        var dispositivo = (document.getElementById('modalBiometriaDispositivo').value || '').trim().toUpperCase() || nombreDispositivoBiometria();
+        var r = await invocarBiometria({
+          accion: 'registro', usuario: st.usuario, password: st.password, dispositivo: dispositivo,
+          credencial: {
+            id: cred.id,
+            rawId: b64urlDesdeBytes(cred.rawId),
+            clientDataJSON: b64urlDesdeBytes(cred.response.clientDataJSON),
+            attestationObject: b64urlDesdeBytes(cred.response.attestationObject),
+            transports: cred.response.getTransports ? cred.response.getTransports() : []
+          }
+        });
+        if (registroBiometriaEstado !== st) return;
+        if (!r || !r.ok) {
+          if (r && r.codigo === 'RETO_VENCIDO') {
+            pintarMsgModalBiometria('⏳ La solicitud venció. Se preparó otra: vuelve a tocar «Registrar».');
+            abrirRegistroBiometria(st.usuario, st.password, st.origen);
+            return;
+          }
+          btn.disabled = false;
+          btn.textContent = '🔐 Registrar';
+          pintarMsgModalBiometria('❌ ' + escapeHTML((r && r.mensaje) || 'No se pudo registrar.'));
+          return;
+        }
+        st.password = null;
+        st.opciones = null;
+        btn.classList.add('hidden');
+        document.getElementById('btnModalBiometriaAhoraNo').textContent = 'Cerrar';
+        var aviso = await avisarSolicitudBiometria(r);
+        pintarMsgModalBiometria('✅ Huella o rostro registrado en «' + escapeHTML(r.dispositivo) + '». Queda pendiente de que el Administrador lo apruebe.' +
+          (st.aprobados ? '' : '\nMientras no lo apruebe, sigues entrando con tu contraseña.') +
+          (aviso ? '\n' + escapeHTML(aviso) : ''), 'ok');
+      };
+      window.cerrarRegistroBiometria = function() {
+        registroBiometriaEstado = null;
+        document.getElementById('modalBiometria').classList.remove('active');
+      };
+      async function avisarSolicitudBiometria(r) {
+        try {
+          var esc = escaparHTMLTelegram;
+          var admins = (await usuariosParaAvisosSPM()).filter(function(u) { return usuarioTieneAlgunRol(u, ['Administrador']); }).map(function(u) { return u.usuario; });
+          var texto = '🔐 <b>SOLICITUD DE ACCESO CON HUELLA O ROSTRO</b>\n\n' +
+            '👤 <b>Usuario:</b> ' + esc(r.usuario) + '\n' +
+            '📱 <b>Dispositivo:</b> ' + esc(r.dispositivo) + '\n' +
+            '🌐 <b>Sitio:</b> ' + esc(r.sitio) + '\n\n' +
+            'Si no reconoces la solicitud, recházala.\n👉 Apruébala o recházala en 🧑‍💻 Colaboradores → Acceso con huella o rostro:\n' + esc(URL_APP_TELEGRAM);
+          var res = await enviarAvisoSPMUsuarios(admins, texto, 'Huella o rostro ' + r.usuario);
+          if (res && res.enviados.length) return 'Se avisó por Telegram al Administrador (' + res.enviados.join(', ') + ').';
+          return textoResultadoAvisoTelegram(res);
+        } catch (e) {
+          console.warn('No se pudo avisar de la solicitud de huella o rostro:', e);
+          return '';
+        }
+      }
+      // Después de entrar con contraseña: si no tiene huella o rostro en
+      // este sitio (pendiente o aprobado), se le propone registrarlo.
+      async function sugerirRegistroBiometria(usuario, password) {
+        if (!biometriaDisponible() || !usuario || !password) return;
+        try {
+          var r = await supabase.rpc('bio_listar_dispositivos');
+          if (r.error || !Array.isArray(r.data)) return; // SQL sin ejecutar
+          var host = window.location.hostname;
+          var tiene = r.data.some(function(d) {
+            return String(d.usuario || '').toUpperCase() === String(usuario).toUpperCase() && d.rp_id === host && (d.estado === 'PENDIENTE' || d.estado === 'APROBADO');
+          });
+          if (!tiene) abrirRegistroBiometria(usuario, password, 'sesion');
+        } catch (e) {}
+      }
+
+      // ----- Panel del Administrador (Colaboradores) -----
+      function fechaHoraBio(f) {
+        if (!f) return '—';
+        var d = new Date(f);
+        return isNaN(d.getTime()) ? '—' : d.toLocaleString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      }
+      var ETIQUETA_ESTADO_BIO = { PENDIENTE: '⏳ PENDIENTE', APROBADO: '✅ APROBADO', RECHAZADO: '❌ RECHAZADO', QUITADO: '🗑️ QUITADO' };
+      window.cargarDispositivosBiometria = async function() {
+        var cuerpo = document.getElementById('cuerpoBiometriaAdmin');
+        if (!cuerpo || !actual || actual.rol !== 'Administrador') return;
+        var msg = document.getElementById('msgBiometriaAdmin');
+        var r;
+        try { r = await supabase.rpc('bio_listar_dispositivos'); } catch (e) { r = { error: e }; }
+        if (r.error) {
+          cuerpo.innerHTML = '<tr><td colspan="8" class="text-muted">No disponible: falta ejecutar biometria_acceso.sql en Supabase (' + escapeHTML(r.error.message || String(r.error)) + ').</td></tr>';
+          document.getElementById('resumenBiometriaAdmin').textContent = '';
+          return;
+        }
+        dispositivosBiometriaCache = Array.isArray(r.data) ? r.data : [];
+        var host = window.location.hostname;
+        var yo = String(actual.usuario || '').toUpperCase();
+        var mios = dispositivosBiometriaCache.filter(function(d) { return String(d.usuario || '').toUpperCase() === yo && d.estado === 'APROBADO'; });
+        modoConfirmacionAdminBio = mios.some(function(d) { return d.rp_id === host; }) ? 'biometria' : (mios.length ? 'otro_sitio' : 'password');
+        document.getElementById('biometriaAdminPasswordZona').classList.toggle('hidden', modoConfirmacionAdminBio !== 'password');
+        if (modoConfirmacionAdminBio === 'biometria' && biometriaDisponible()) prepararRetoAccesoBiometria(true);
+        // Resumen: pendientes y quién sigue entrando con contraseña.
+        var conHuella = {};
+        dispositivosBiometriaCache.forEach(function(d) { if (d.estado === 'APROBADO') conHuella[String(d.usuario).toUpperCase()] = true; });
+        var usuariosLista = (usuariosDB && usuariosDB.length ? usuariosDB : (colaboradoresCache || [])).map(function(u) { return String(u.usuario || '').toUpperCase(); }).filter(Boolean);
+        var sinHuella = usuariosLista.filter(function(u) { return !conHuella[u]; });
+        var pendientes = dispositivosBiometriaCache.filter(function(d) { return d.estado === 'PENDIENTE'; }).length;
+        document.getElementById('resumenBiometriaAdmin').innerHTML =
+          '⏳ <b>Pendientes:</b> ' + pendientes + ' · ✅ <b>Con huella o rostro aprobado:</b> ' + Object.keys(conHuella).length + ' de ' + usuariosLista.length + ' usuarios' +
+          (sinHuella.length ? '<br>🔑 <b>Siguen entrando con contraseña:</b> ' + escapeHTML(sinHuella.slice(0, 40).join(', ')) + (sinHuella.length > 40 ? ' y ' + (sinHuella.length - 40) + ' más' : '') : '') +
+          (modoConfirmacionAdminBio === 'otro_sitio' ? '<br>ℹ️ Tu huella o rostro está aprobado en otro sitio: aprueba desde ese sitio o registra tu huella en este.' : '');
+        if (!dispositivosBiometriaCache.length) {
+          cuerpo.innerHTML = '<tr><td colspan="8" class="text-muted">Todavía nadie ha registrado su huella o rostro.</td></tr>';
+          return;
+        }
+        cuerpo.innerHTML = dispositivosBiometriaCache.map(function(d) {
+          var acciones = '—';
+          if (d.estado === 'PENDIENTE') {
+            acciones = '<button class="success" onclick="window.accionBiometriaAdmin(' + Number(d.id) + ', \'aprobar\')">✅ Aprobar</button> ' +
+              '<button class="danger" onclick="window.accionBiometriaAdmin(' + Number(d.id) + ', \'rechazar\')">❌ Rechazar</button>';
+          } else if (d.estado === 'APROBADO') {
+            acciones = '<button class="danger" onclick="window.accionBiometriaAdmin(' + Number(d.id) + ', \'quitar\')">🗑️ Quitar</button>';
+          }
+          return '<tr>' +
+            '<td>' + escapeHTML(d.usuario || '') + '</td>' +
+            '<td>' + escapeHTML(d.dispositivo || '—') + '</td>' +
+            '<td>' + escapeHTML(d.rp_id || '') + '</td>' +
+            '<td>' + (ETIQUETA_ESTADO_BIO[d.estado] || escapeHTML(d.estado || '')) + '</td>' +
+            '<td>' + fechaHoraBio(d.creado_en) + '</td>' +
+            '<td>' + (d.revisado_por ? escapeHTML(d.revisado_por) + ' · ' + fechaHoraBio(d.revisado_en) : '—') + '</td>' +
+            '<td>' + fechaHoraBio(d.ultimo_uso) + '</td>' +
+            '<td style="white-space:nowrap;">' + acciones + '</td>' +
+            '</tr>';
+        }).join('');
+        if (msg && msg.dataset.limpiar === '1') { msg.innerHTML = ''; msg.dataset.limpiar = ''; }
+      };
+      window.accionBiometriaAdmin = async function(id, operacion) {
+        var d = dispositivosBiometriaCache.find(function(x) { return Number(x.id) === Number(id); });
+        var msg = document.getElementById('msgBiometriaAdmin');
+        if (!d) return;
+        var pintar = function(html, ok) { msg.innerHTML = '<div class="' + (ok ? 'success-msg' : 'alert') + '" style="margin-top:10px;white-space:pre-line;">' + html + '</div>'; };
+        var nombre = escapeHTML(d.usuario) + ' en «' + escapeHTML(d.dispositivo || 'dispositivo') + '» (' + escapeHTML(d.rp_id) + ')';
+        var otrosAprobados = dispositivosBiometriaCache.filter(function(x) { return x.estado === 'APROBADO' && String(x.usuario).toUpperCase() === String(d.usuario).toUpperCase() && Number(x.id) !== Number(id); }).length;
+        var cuerpo = { accion: 'admin', operacion: operacion, id: Number(id) };
+        if (modoConfirmacionAdminBio === 'biometria') {
+          // La huella o el rostro del Administrador es la confirmación
+          // (sin ventana previa: en iPhone debe pedirse justo después del clic).
+          try {
+            cuerpo.credencial = await firmarConBiometria();
+          } catch (eFirma) {
+            pintar('❌ ' + escapeHTML(textoErrorWebAuthn(eFirma)));
+            prepararRetoAccesoBiometria(true);
+            return;
+          }
+        } else if (modoConfirmacionAdminBio === 'password') {
+          var pw = (document.getElementById('biometriaAdminPassword').value || '').trim();
+          if (!pw) {
+            pintar('ℹ️ Escribe tu contraseña de Administrador arriba de la tabla para confirmar.');
+            document.getElementById('biometriaAdminPassword').focus();
+            return;
+          }
+          var pregunta = {
+            aprobar: '¿Aprobar la huella o rostro de ' + d.usuario + ' en «' + (d.dispositivo || '') + '»? Desde ese momento ' + d.usuario + ' entra solo con su huella o rostro (ya no con su contraseña).',
+            rechazar: '¿Rechazar la huella o rostro de ' + d.usuario + ' en «' + (d.dispositivo || '') + '»?',
+            quitar: '¿Quitar la huella o rostro de ' + d.usuario + ' en «' + (d.dispositivo || '') + '»? Ya no podrá entrar con ese dispositivo.' + (otrosAprobados ? '' : ' Como no le queda otro aprobado, volverá a entrar con su contraseña.')
+          }[operacion];
+          if (!confirm(pregunta)) return;
+          cuerpo.usuario = actual.usuario;
+          cuerpo.password = pw;
+        } else {
+          pintar('ℹ️ Tu huella o rostro está aprobado en otro sitio: aprueba desde ese sitio o registra tu huella o rostro en este.');
+          return;
+        }
+        var r = await invocarBiometria(cuerpo);
+        if (!r || !r.ok) {
+          pintar('❌ ' + escapeHTML((r && r.mensaje) || 'No se pudo completar.'));
+          if (modoConfirmacionAdminBio === 'biometria') prepararRetoAccesoBiometria(true);
+          if (r && r.codigo === 'ESTADO') window.cargarDispositivosBiometria();
+          return;
+        }
+        var titulos = {
+          aprobar: ['✅', 'ACCESO CON HUELLA O ROSTRO APROBADO', 'Desde ahora entras solo con tu huella o rostro: toca «🔐 Entrar con huella o rostro». Tu contraseña ya no te deja entrar. Para otro dispositivo, regístralo y espera la aprobación, o usa tu celular con el QR que muestra el navegador.'],
+          rechazar: ['❌', 'HUELLA O ROSTRO RECHAZADO', 'El Administrador rechazó el registro de ese dispositivo. Si no fuiste tú quien lo registró, avísale.'],
+          quitar: ['🗑️', 'HUELLA O ROSTRO QUITADO', 'Ya no puedes entrar con ese dispositivo.' + (otrosAprobados ? '' : ' Mientras no tengas otro aprobado, entras con tu contraseña.')]
+        }[operacion];
+        var aviso = '';
+        try {
+          var esc = escaparHTMLTelegram;
+          var res = await enviarAvisoSPMUsuarios([d.usuario], titulos[0] + ' <b>' + titulos[1] + '</b>\n\n' +
+            '👤 <b>Usuario:</b> ' + esc(d.usuario) + '\n📱 <b>Dispositivo:</b> ' + esc(d.dispositivo || '—') + '\n🌐 <b>Sitio:</b> ' + esc(d.rp_id) + '\n👮 <b>Administrador:</b> ' + esc(r.admin) + '\n\n' + esc(titulos[2]),
+            'Huella o rostro ' + operacion + ' ' + d.usuario);
+          aviso = res && res.enviados.length ? '📨 Aviso por Telegram enviado a ' + res.enviados.join(', ') + '.' : textoResultadoAvisoTelegram(res);
+        } catch (eAviso) { aviso = ''; }
+        var hechos = { aprobar: '✅ Aprobado: ', rechazar: '❌ Rechazado: ', quitar: '🗑️ Quitado: ' };
+        pintar(hechos[operacion] + nombre + '.' + (operacion === 'aprobar' ? '\nDesde ahora ' + escapeHTML(d.usuario) + ' entra solo con su huella o rostro.' : '') + (aviso ? '\n' + escapeHTML(aviso) : ''), true);
+        await window.cargarDispositivosBiometria();
+      };
+
+      function inicializarLoginBiometria() {
+        var zona = document.getElementById('loginBiometriaZona');
+        if (!zona) return;
+        zona.classList.toggle('hidden', !biometriaDisponible());
+        if (!biometriaDisponible()) return;
+        prepararRetoAccesoBiometria(true);
+        setInterval(function() { if (loginVisible() && !loginBiometriaEnCurso) prepararRetoAccesoBiometria(false); }, 60000);
+      }
+
+      // ============================================================
       // FUNCIÓN DE LOGIN
       // ============================================================
-      window.login = async function() {
+      window.login = async function(opcionesLogin) {
         var userInput = document.getElementById('usuario');
         var passInput = document.getElementById('password');
         var errorDiv = document.getElementById('error');
@@ -33351,10 +33871,13 @@
           return;
         }
 
-        var user = userInput.value.trim().toUpperCase();
-        var pass = passInput.value.trim();
+        // Entrada con huella o rostro: el servidor (función "biometria") ya
+        // comprobó la firma del dispositivo aprobado y devolvió el usuario.
+        var usuarioPorBiometria = opcionesLogin && opcionesLogin.usuarioBiometria ? opcionesLogin.usuarioBiometria : null;
+        var user = usuarioPorBiometria ? String(usuarioPorBiometria.usuario || '').trim().toUpperCase() : userInput.value.trim().toUpperCase();
+        var pass = usuarioPorBiometria ? '' : passInput.value.trim();
 
-        if (!user || !pass) {
+        if (!usuarioPorBiometria && (!user || !pass)) {
           errorDiv.classList.remove('hidden');
           errorDiv.innerHTML = '❌ Ingresa usuario y contraseña';
           return;
@@ -33372,9 +33895,26 @@
           // la tabla completa de contraseñas). Ahora se valida server-side mediante
           // la función RPC login_verificar (SECURITY DEFINER), que nunca devuelve
           // la contraseña.
-          var { data: userData, error: authError } = await supabase
-            .rpc('login_verificar', { p_usuario: user, p_password: pass })
-            .maybeSingle();
+          var userData = null, authError = null;
+          if (usuarioPorBiometria) {
+            userData = usuarioPorBiometria;
+          } else {
+            var respuestaLogin = await supabase
+              .rpc('login_verificar', { p_usuario: user, p_password: pass })
+              .maybeSingle();
+            userData = respuestaLogin.data;
+            authError = respuestaLogin.error;
+          }
+
+          // Con huella o rostro aprobado la contraseña ya no deja entrar
+          // (login_verificar responde REQUIERE_BIOMETRIA).
+          if (authError && /REQUIERE_BIOMETRIA/.test(String(authError.message || '') + ' ' + String(authError.details || ''))) {
+            errorDiv.classList.remove('hidden');
+            errorDiv.innerHTML = '🔐 ' + escapeHTML(user) + ' entra con su huella o rostro: toca «🔐 Entrar con huella o rostro». Si este dispositivo es nuevo, toca «Registrar huella o rostro en este dispositivo» (lo aprueba el Administrador).';
+            btnLogin.disabled = false;
+            btnLogin.textContent = 'Ingresar';
+            return;
+          }
 
           if (authError) {
             console.error('Error de conexión:', authError);
@@ -33488,6 +34028,9 @@
         // Reenvío automático de avisos pendientes y recordatorios de
         // factura/complemento (ver iniciarProcesosAvisosTelegram).
         iniciarProcesosAvisosTelegram();
+        // Entró con contraseña: se le propone registrar su huella o rostro
+        // en este dispositivo (no en sesiones por link de Telegram o QR).
+        if (!usuarioPorBiometria && !sesionPorEnlace) sugerirRegistroBiometria(user, pass);
 
         try {
 
@@ -34018,6 +34561,7 @@
       document.addEventListener('DOMContentLoaded', function() {
         init();
         configurarModulos();
+        inicializarLoginBiometria();
         var btnLogin = document.getElementById('btnLogin');
         if (btnLogin) btnLogin.addEventListener('click', window.login);
         var passInput = document.getElementById('password');
