@@ -33486,6 +33486,7 @@
       var retoAccesoBiometria = null;      // { reto, rpId, t } reto de un solo uso, pedido antes del clic (iPhone)
       var registroBiometriaEstado = null;  // { usuario, password, opciones, origen, aprobados }
       var loginBiometriaEnCurso = false;
+      var llaveRecordadaFallo = false; // la llave recordada no respondió al tocar: el siguiente intento deja elegir otra
       var dispositivosBiometriaCache = [];
       var modoConfirmacionAdminBio = 'password'; // 'biometria' | 'password' | 'otro_sitio'
 
@@ -33663,7 +33664,7 @@
           // En la pantalla de solo huella se pide directo la llave de este
           // dispositivo (sin lista de cuentas); si no, el navegador muestra
           // las llaves que tenga (o el QR para usar el celular).
-          var g = enModoSoloHuella() ? leerDispositivoBiometria() : null;
+          var g = enModoSoloHuella() && !llaveRecordadaFallo ? leerDispositivoBiometria() : null;
           var permitidas = g ? [{ type: 'public-key', id: bytesDesdeB64url(g.credId), transports: g.transports && g.transports.length ? g.transports : undefined }] : [];
           if (g && !(g.transports && g.transports.length)) delete permitidas[0].transports;
           var credencial;
@@ -33676,6 +33677,13 @@
               modoSoloHuella(true, 'Toca el botón para entrar con tu huella o rostro');
               return;
             }
+            if (g && eFirma && eFirma.name === 'NotAllowedError') {
+              // La llave recordada no respondió (cancelada, o ya no está en el
+              // dispositivo): el siguiente toque deja elegir otra llave.
+              llaveRecordadaFallo = true;
+              mensajeLoginBiometria('❌ No se pudo usar la huella o rostro recordada en este dispositivo. Vuelve a tocar «🔐 Entrar con huella o rostro» para elegir otra, o toca «Usar contraseña u otro usuario» para pedir acceso de nuevo.');
+              return;
+            }
             mensajeLoginBiometria('❌ ' + escapeHTML(textoErrorWebAuthn(eFirma, 'acceso')).replace(/\n/g, '<br>'));
             return;
           }
@@ -33685,14 +33693,19 @@
           var r = await invocarBiometria({ accion: 'acceso', credencial: credencial });
           if (!r || !r.ok) {
             if (r && (r.codigo === 'NO_REGISTRADA' || r.codigo === 'NO_AUTORIZADA')) {
+              var recordado = leerDispositivoBiometria();
               olvidarDispositivoBiometria();
+              llaveRecordadaFallo = false;
               modoSoloHuella(false);
+              var campoUsuario = document.getElementById('usuario');
+              if (recordado && campoUsuario && !campoUsuario.value) campoUsuario.value = recordado.usuario;
             } else if (r && r.codigo === 'PENDIENTE') {
               modoSoloHuella(false);
             }
             mensajeLoginBiometria((r && r.codigo === 'PENDIENTE' ? '⏳ ' : '❌ ') + escapeHTML((r && r.mensaje) || 'No se pudo comprobar la huella o el rostro.'));
             return;
           }
+          llaveRecordadaFallo = false;
           guardarDispositivoBiometria({ usuario: r.usuario.usuario, credId: credencial.id, transports: adjunto === 'platform' ? ['internal'] : (adjunto === 'cross-platform' ? ['hybrid'] : []) });
           await window.login({ usuarioBiometria: r.usuario });
         } finally {
@@ -33865,6 +33878,32 @@
         // Fecha y hora en renglones aparte: así no se parten a la mitad en pantallas angostas.
         return d.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) + '<br>' + d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
       }
+      // Tiempo real: la función "biometria" avisa por el canal
+      // "extinet-biometria" (Realtime Broadcast) cada solicitud, aprobación,
+      // rechazo o quitado, y la tabla se recarga sola. Respaldo: se revisa
+      // cada 15 s mientras la sección está a la vista.
+      var canalBiometriaAdmin = null;
+      var sondeoBiometriaAdmin = null;
+      var accionBiometriaEnCurso = false;
+      var pendientesBiometriaVistos = null; // ids PENDIENTE de la carga anterior
+      function seccionBiometriaVisible() {
+        var sec = document.getElementById('seccionBiometriaAdmin');
+        return !!(sec && sec.offsetParent && !document.hidden && actual && actual.rol === 'Administrador');
+      }
+      function recargarDispositivosBiometriaSiVisible() {
+        if (accionBiometriaEnCurso || !seccionBiometriaVisible()) return;
+        window.cargarDispositivosBiometria();
+      }
+      function vigilarDispositivosBiometria() {
+        if (!canalBiometriaAdmin && supabase && typeof supabase.channel === 'function') {
+          try {
+            canalBiometriaAdmin = supabase.channel('extinet-biometria')
+              .on('broadcast', { event: 'cambio' }, function() { recargarDispositivosBiometriaSiVisible(); })
+              .subscribe();
+          } catch (e) { canalBiometriaAdmin = null; }
+        }
+        if (!sondeoBiometriaAdmin) sondeoBiometriaAdmin = setInterval(recargarDispositivosBiometriaSiVisible, 15000);
+      }
       var ETIQUETA_ESTADO_BIO = { PENDIENTE: '⏳ PENDIENTE', APROBADO: '✅ APROBADO', RECHAZADO: '❌ RECHAZADO', QUITADO: '🗑️ QUITADO' };
       window.cargarDispositivosBiometria = async function() {
         var cuerpo = document.getElementById('cuerpoBiometriaAdmin');
@@ -33878,6 +33917,11 @@
           return;
         }
         dispositivosBiometriaCache = Array.isArray(r.data) ? r.data : [];
+        vigilarDispositivosBiometria();
+        // Solicitudes nuevas desde la carga anterior (llegaron en tiempo real).
+        var pendientesAhora = dispositivosBiometriaCache.filter(function(d) { return d.estado === 'PENDIENTE'; });
+        var nuevas = pendientesBiometriaVistos ? pendientesAhora.filter(function(d) { return pendientesBiometriaVistos.indexOf(Number(d.id)) === -1; }) : [];
+        pendientesBiometriaVistos = pendientesAhora.map(function(d) { return Number(d.id); });
         var host = window.location.hostname;
         var yo = String(actual.usuario || '').toUpperCase();
         var mios = dispositivosBiometriaCache.filter(function(d) { return String(d.usuario || '').toUpperCase() === yo && d.estado === 'APROBADO'; });
@@ -33893,7 +33937,8 @@
         document.getElementById('resumenBiometriaAdmin').innerHTML =
           '⏳ <b>Pendientes:</b> ' + pendientes + ' · ✅ <b>Con huella o rostro aprobado:</b> ' + Object.keys(conHuella).length + ' de ' + usuariosLista.length + ' usuarios' +
           (sinHuella.length ? '<br>🔑 <b>Siguen entrando con contraseña:</b> ' + escapeHTML(sinHuella.slice(0, 40).join(', ')) + (sinHuella.length > 40 ? ' y ' + (sinHuella.length - 40) + ' más' : '') : '') +
-          (modoConfirmacionAdminBio === 'otro_sitio' ? '<br>ℹ️ Tu huella o rostro está aprobado en otro sitio: aprueba desde ese sitio o registra tu huella en este.' : '');
+          (modoConfirmacionAdminBio === 'otro_sitio' ? '<br>ℹ️ Tu huella o rostro está aprobado en otro sitio: aprueba desde ese sitio o registra tu huella en este.' : '') +
+          (nuevas.length ? '<br>🔔 <b>Nueva solicitud:</b> ' + nuevas.map(function(d) { return escapeHTML(d.usuario) + ' en «' + escapeHTML(d.dispositivo || 'dispositivo') + '»'; }).join(', ') : '');
         if (!dispositivosBiometriaCache.length) {
           cuerpo.innerHTML = '<tr><td colspan="8" class="text-muted">Todavía nadie ha registrado su huella o rostro.</td></tr>';
           return;
@@ -33920,6 +33965,15 @@
         if (msg && msg.dataset.limpiar === '1') { msg.innerHTML = ''; msg.dataset.limpiar = ''; }
       };
       window.accionBiometriaAdmin = async function(id, operacion) {
+        if (accionBiometriaEnCurso) return;
+        accionBiometriaEnCurso = true;
+        try {
+          await accionBiometriaAdminInterna(id, operacion);
+        } finally {
+          accionBiometriaEnCurso = false;
+        }
+      };
+      async function accionBiometriaAdminInterna(id, operacion) {
         var d = dispositivosBiometriaCache.find(function(x) { return Number(x.id) === Number(id); });
         var msg = document.getElementById('msgBiometriaAdmin');
         if (!d) return;
@@ -33979,7 +34033,7 @@
         var hechos = { aprobar: '✅ Aprobado: ', rechazar: '❌ Rechazado: ', quitar: '🗑️ Quitado: ' };
         pintar(hechos[operacion] + nombre + '.' + (operacion === 'aprobar' ? '\nDesde ahora ' + escapeHTML(d.usuario) + ' entra solo con su huella o rostro.' : '') + (aviso ? '\n' + escapeHTML(aviso) : ''), true);
         await window.cargarDispositivosBiometria();
-      };
+      }
 
       // Al abrir el sistema en un dispositivo con huella o rostro registrado:
       // solo se pide la huella y entra (también con links de Telegram o QR).
@@ -34063,7 +34117,7 @@
           // (login_verificar responde REQUIERE_BIOMETRIA).
           if (authError && /REQUIERE_BIOMETRIA/.test(String(authError.message || '') + ' ' + String(authError.details || ''))) {
             errorDiv.classList.remove('hidden');
-            errorDiv.innerHTML = '🔐 ' + escapeHTML(user) + ' entra con su huella o rostro: toca «🔐 Entrar con huella o rostro». Si este dispositivo es nuevo, toca «Registrar huella o rostro en este dispositivo» (lo aprueba el Administrador).';
+            errorDiv.innerHTML = '🔐 ' + escapeHTML(user) + ' entra con su huella o rostro: toca «🔐 Entrar con huella o rostro». Si este dispositivo es nuevo o el Administrador le quitó el acceso, toca «Registrar huella o rostro en este dispositivo» para pedirlo de nuevo (lo aprueba el Administrador).';
             btnLogin.disabled = false;
             btnLogin.textContent = 'Ingresar';
             return;
