@@ -2591,6 +2591,14 @@
   .grupo-formulario { margin-bottom: 10px }
   .grupo-formulario:last-child { margin-bottom: 0 }
   .campo-obligatorio::after { content: " *"; color: var(--color-rojo); font-weight: bold }
+  /* Condición "Dos pagos" (04/12/2026): porcentaje de cada pago. */
+  .porcentajes-dos-pagos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+  /* Si no caben junto a su etiqueta, bajan al siguiente renglón completos. */
+  .flex > .porcentajes-dos-pagos { min-width: 230px; }
+  .porcentajes-dos-pagos .pct-pago { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 500; font-size: 14px; flex: 0 0 auto; }
+  .porcentajes-dos-pagos .pct-pago input { width: 84px; min-width: 0; text-align: right; }
+  .info-dos-pagos { margin: 6px 0 0; font-size: 12px; color: var(--gray-600); }
+  .info-dos-pagos:empty { display: none; }
 
   /* ===== MENÚ MAESTRO PRINCIPAL - CENTRADO DINÁMICO ===== */
   #menuMaestroPrincipal {
@@ -6796,6 +6804,7 @@
               <option value="">Selecciona una condición</option>
               <option value="100% CONTADO">100% Contado</option>
               <option value="50/50 FINIQUITO Y ANTICIPO">50/50 Finiquito y anticipo</option>
+              <option value="DOS PAGOS">Dos pagos (elegir el porcentaje de cada uno)</option>
               <option value="100% CONTRA ENTREGA">100% Contra entrega</option>
               <option value="100% ANTICIPO">100% Anticipo</option>
               <option value="CREDITO 30 DIAS">Crédito 30 días</option>
@@ -6803,9 +6812,19 @@
             </select>
           </div>
         </div>
+        <div class="grupo-formulario hidden" id="grupoPorcentajesDosPagosOC">
+          <div class="flex">
+            <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Porcentaje de cada pago:</label>
+            <div class="porcentajes-dos-pagos" style="flex:1.5;">
+              <label class="pct-pago" for="porcentajePago1OC">1er. pago <input id="porcentajePago1OC" type="number" min="1" max="99" step="1" inputmode="numeric" placeholder="80" oninput="window.cambiarPorcentajeDosPagos('crear', 1)"> %</label>
+              <label class="pct-pago" for="porcentajePago2OC">2do. pago <input id="porcentajePago2OC" type="number" min="1" max="99" step="1" inputmode="numeric" placeholder="20" oninput="window.cambiarPorcentajeDosPagos('crear', 2)"> %</label>
+            </div>
+          </div>
+          <div id="infoDosPagosOC" class="info-dos-pagos"></div>
+        </div>
         <div class="grupo-formulario hidden" id="grupoFechaPago2OC">
           <div class="flex">
-            <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Fecha del 2do. pago (50/50):</label>
+            <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Fecha del 2do. pago:</label>
             <input id="fechaPago2OC" type="date" style="flex:1.5;">
           </div>
         </div>
@@ -7575,6 +7594,7 @@
               <option value="">Selecciona una condición</option>
               <option value="100% CONTADO">100% Contado</option>
               <option value="50/50 FINIQUITO Y ANTICIPO">50/50 Finiquito y anticipo</option>
+              <option value="DOS PAGOS">Dos pagos (elegir el porcentaje de cada uno)</option>
               <option value="100% CONTRA ENTREGA">100% Contra entrega</option>
               <option value="100% ANTICIPO">100% Anticipo</option>
               <option value="CREDITO 30 DIAS">Crédito 30 días</option>
@@ -7584,6 +7604,16 @@
           <p style="margin:4px 0 0;font-size:12px;color:var(--gray-600);">
             ℹ️ Solo el Administrador puede cambiar las condiciones comerciales de una OC ya creada, sin importar qué usuario la haya generado.
           </p>
+        </div>
+        <div class="grupo-formulario hidden" id="grupoEditarPorcentajesDosPagosOC">
+          <div class="flex">
+            <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Porcentaje de cada pago:</label>
+            <div class="porcentajes-dos-pagos" style="flex:1.5;">
+              <label class="pct-pago" for="editarPorcentajePago1OC">1er. pago <input id="editarPorcentajePago1OC" type="number" min="1" max="99" step="1" inputmode="numeric" placeholder="80" oninput="window.cambiarPorcentajeDosPagos('editar', 1)"> %</label>
+              <label class="pct-pago" for="editarPorcentajePago2OC">2do. pago <input id="editarPorcentajePago2OC" type="number" min="1" max="99" step="1" inputmode="numeric" placeholder="20" oninput="window.cambiarPorcentajeDosPagos('editar', 2)"> %</label>
+            </div>
+          </div>
+          <div id="infoEditarDosPagosOC" class="info-dos-pagos"></div>
         </div>
         <div class="grupo-formulario" id="grupoEditarUsoCFDIOC">
           <div class="flex">
@@ -7624,7 +7654,7 @@
         </div>
         <div class="grupo-formulario hidden" id="grupoEditarFechaPago2OC">
           <div class="flex">
-            <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Fecha del 2do. pago (50/50):</label>
+            <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Fecha del 2do. pago:</label>
             <input id="editarFechaPago2OC" type="date" style="flex:1.5;">
           </div>
         </div>
@@ -18291,7 +18321,7 @@
               comprobante_pago_url: liquida ? (ultimo.comprobante_url || null) : null,
               fecha_siguiente_pago: liquida ? null : (ultimo ? (ultimo.fecha_siguiente_pago || null) : null),
               aviso_pago_programado_en: null };
-            if (oc.condicionpago === '50/50 FINIQUITO Y ANTICIPO') {
+            if (porcentajesDosPagosOC(oc.condicionpago)) {
               updates.pago1_comprobante_url = restantes[0] ? (restantes[0].comprobante_url || null) : null;
               updates.pago1_fecha_confirmacion = restantes[0] ? (restantes[0].fecha || null) : null;
               updates.pago2_comprobante_url = liquida && restantes.length > 1 ? (ultimo.comprobante_url || null) : null;
@@ -22432,7 +22462,9 @@
         if (oc.estado !== 'AUTORIZADA') return alert('Solo se puede marcar pagada una OC autorizada.');
         if (oc.estadopago === 'PAGADA') return alert('Esta OC ya está pagada en su totalidad. No hay pagos pendientes.');
 
-        var es5050 = oc.condicionpago === '50/50 FINIQUITO Y ANTICIPO';
+        // 50/50 o "Dos pagos" con porcentajes (04/12/2026).
+        var dosPagosOC = porcentajesDosPagosOC(oc.condicionpago);
+        var es5050 = !!dosPagosOC;
         var pagosPrevios = pagosRegistradosOC(oc);
 
         indexComprobantePagoPendiente = index;
@@ -22446,13 +22478,14 @@
           if (es5050) {
             var fechaPagoEsperada = pagosPrevios.length ? oc.fechapago2 : oc.fechapago;
             // Fecha AAAA-MM-DD leída como día local (antes salía un día antes).
-            textoCodigo += ' — condición 50/50' + (fechaPagoEsperada ? (' — vence ' + fechaCortaLocalVale(fechaPagoEsperada)) : '');
+            textoCodigo += ' — condición ' + dosPagosOC.p1 + '/' + dosPagosOC.p2 + (fechaPagoEsperada ? (' — vence ' + fechaCortaLocalVale(fechaPagoEsperada)) : '');
           }
           codigoEl.textContent = textoCodigo;
         }
 
-        // Tipo y monto: sin preselección, salvo el 50/50, que propone su
-        // primer pago como parcialidad del 50% y el segundo como completo.
+        // Tipo y monto: sin preselección, salvo el 50/50 y los "Dos pagos",
+        // que proponen su primer pago como parcialidad de su porcentaje
+        // (50%, 80%, 70%…) y el segundo como completo.
         var mPago = pintarResumenPagoOC(oc);
         document.querySelectorAll('input[name="comprobantePagoTipo"]').forEach(function(r) { r.checked = false; });
         var inputMonto = document.getElementById('comprobantePagoMonto');
@@ -22471,8 +22504,8 @@
           var radio5050 = document.querySelector('input[name="comprobantePagoTipo"][value="' + (pagosPrevios.length ? 'COMPLETO' : 'PARCIAL') + '"]');
           if (radio5050) radio5050.checked = true;
           window.cambiarTipoPagoOC();
-          if (!pagosPrevios.length && inputMonto) { inputMonto.value = redondearMontoPago(mPago.total / 2).toFixed(2); }
-          // Primer pago del 50/50: el siguiente pago es la fecha del 2do. pago.
+          if (!pagosPrevios.length && inputMonto) { inputMonto.value = redondearMontoPago(mPago.total * dosPagosOC.p1 / 100).toFixed(2); }
+          // Primer pago (50/50 o Dos pagos): el siguiente pago es la fecha del 2do. pago.
           var fecha2 = oc.fechapago2 ? String(oc.fechapago2).slice(0, 10) : '';
           if (!pagosPrevios.length && inputFechaSig && fecha2 >= fechaHoyLocalISO()) inputFechaSig.value = fecha2;
         }
@@ -22633,7 +22666,8 @@
             return;
           }
           var ahoraISO = new Date().toISOString();
-          var es5050 = oc.condicionpago === '50/50 FINIQUITO Y ANTICIPO';
+          // 50/50 o "Dos pagos" (04/12/2026): mismas columnas pago1_*/pago2_*.
+          var es5050 = !!porcentajesDosPagosOC(oc.condicionpago);
           // Parcialidad: fecha programada del siguiente pago (ese día CCHF
           // recibe el aviso por Telegram — ver revisarPagosProgramadosOC).
           var fechaSiguientePago = liquida ? null : ((document.getElementById('comprobantePagoFechaSiguiente') || {}).value || null);
@@ -23266,6 +23300,14 @@
           var esc = escaparHTMLTelegram;
           var m = montosPagoOC(oc);
           var es5050 = oc.condicionpago === '50/50 FINIQUITO Y ANTICIPO';
+          // Dos pagos (04/12/2026): porcentaje, monto y fecha de cada pago.
+          var dosPagosAv = porcentajesDosPagosOC(oc.condicionpago);
+          var textoDosPagosAv = '';
+          if (dosPagosAv && !dosPagosAv.es5050) {
+            var m1Av = redondearMontoPago(m.total * dosPagosAv.p1 / 100);
+            textoDosPagosAv = ' (1er. pago ' + dosPagosAv.p1 + '%: ' + formatoMoneda(m1Av, m.moneda) + ' el ' + fechaCortaTelegram(oc.fechapago) +
+              '; 2do. pago ' + dosPagosAv.p2 + '%: ' + formatoMoneda(redondearMontoPago(m.total - m1Av), m.moneda) + ' el ' + fechaCortaTelegram(oc.fechapago2) + ')';
+          }
           var montoTxt = formatoMoneda(m.total, m.moneda) + ' ' + m.moneda +
             (oc.moneda === 'USD' && m.moneda === 'MXN' ? ' (OC en USD ' + formatoMoneda(Number(oc.montototal) || 0, 'USD') + ', paridad ' + oc.tipocambio + ')' : '');
           var texto =
@@ -23273,7 +23315,8 @@
             lineasDatosOCTelegram(oc) +
             '💲 <b>A pagar:</b> ' + esc(montoTxt) + '\n' +
             '💳 <b>Condición:</b> ' + esc(oc.condicionpago || '—') +
-            (es5050 ? esc(' (2 pagos: ' + fechaCortaTelegram(oc.fechapago) + ' y ' + fechaCortaTelegram(oc.fechapago2) + ')') : '') + '\n' +
+            (es5050 ? esc(' (2 pagos: ' + fechaCortaTelegram(oc.fechapago) + ' y ' + fechaCortaTelegram(oc.fechapago2) + ')') : '') +
+            (textoDosPagosAv ? esc(textoDosPagosAv) : '') + '\n' +
             '📅 <b>Fecha de pago:</b> ' + esc(fechaCortaTelegram(oc.fechapago)) + '\n' +
             '✅ <b>Autorizó:</b> ' + esc(autorizo || '—') + '\n\n' +
             '👉 Subir comprobante de pago:\n' + esc(linkPagoOC(oc));
@@ -23527,7 +23570,7 @@
       function fechaObjetivoPagoOC(oc) {
         if (oc.fecha_siguiente_pago) return String(oc.fecha_siguiente_pago).slice(0, 10);
         var conPagos = pagosRegistradosOC(oc).length > 0;
-        if (conPagos && oc.condicionpago === '50/50 FINIQUITO Y ANTICIPO' && oc.fechapago2) return String(oc.fechapago2).slice(0, 10);
+        if (conPagos && porcentajesDosPagosOC(oc.condicionpago) && oc.fechapago2) return String(oc.fechapago2).slice(0, 10);
         return oc.fechapago ? String(oc.fechapago).slice(0, 10) : '';
       }
       var revisandoPagosPendientesCCHF = false;
@@ -31486,6 +31529,8 @@
         if (totalEl) {
           totalEl.textContent = '$' + formatearNumeroMexico(r.total, true);
         }
+        // Condición "Dos pagos": monto de cada pago con el total nuevo.
+        actualizarInfoDosPagos('crear', r.total);
         return r.total;
       };
 
@@ -32640,7 +32685,31 @@
         // Condiciones comerciales: igual que el formato, se puede corregir
         // aquí sin importar quién haya generado la OC originalmente.
         var selectCondicionesEditarOC = document.getElementById('editarCondicionesComercialesOC');
-        if (selectCondicionesEditarOC) selectCondicionesEditarOC.value = oc.condicionpago || '';
+        if (selectCondicionesEditarOC) {
+          // "DOS PAGOS 80/20" se muestra como "Dos pagos" con sus
+          // porcentajes (04/12/2026). Una condición que no está en la lista
+          // aparece como opción para que guardar sin tocarla no la borre.
+          Array.prototype.slice.call(selectCondicionesEditarOC.querySelectorAll('option[data-valor-actual]')).forEach(function(op) { op.remove(); });
+          var condActualEd = String(oc.condicionpago || '');
+          var dosPagosEd = porcentajesDosPagosOC(condActualEd);
+          var pct1Ed = document.getElementById('editarPorcentajePago1OC');
+          var pct2Ed = document.getElementById('editarPorcentajePago2OC');
+          if (dosPagosEd && !dosPagosEd.es5050) {
+            selectCondicionesEditarOC.value = CONDICION_PAGO_DOS_PAGOS;
+          } else {
+            selectCondicionesEditarOC.value = condActualEd;
+            if (condActualEd && selectCondicionesEditarOC.value !== condActualEd) {
+              var opActual = document.createElement('option');
+              opActual.value = condActualEd;
+              opActual.textContent = condActualEd + ' (valor actual de la OC)';
+              opActual.setAttribute('data-valor-actual', '1');
+              selectCondicionesEditarOC.insertBefore(opActual, selectCondicionesEditarOC.options[1] || null);
+              selectCondicionesEditarOC.value = condActualEd;
+            }
+          }
+          if (pct1Ed) pct1Ed.value = dosPagosEd && !dosPagosEd.es5050 ? String(dosPagosEd.p1) : '';
+          if (pct2Ed) pct2Ed.value = dosPagosEd && !dosPagosEd.es5050 ? String(dosPagosEd.p2) : '';
+        }
         // Uso de CFDI (02/12/2026): igual que las condiciones comerciales,
         // el Administrador lo puede corregir aquí.
         llenarSelectorUsoCFDIEditarOC(oc);
@@ -32782,6 +32851,8 @@
         if (etIva) etIva.textContent = (partidas.length ? etiquetaIVAOC(r) : 'IVA') + ':';
         var celdaTotal = document.getElementById('totalEditarProductosOC');
         if (celdaTotal) celdaTotal.textContent = formatoMoneda(r.total, 'MXN');
+        // Condición "Dos pagos": monto de cada pago con el total nuevo.
+        actualizarInfoDosPagos('editar', r.total);
         return r.total;
       };
 
@@ -32889,11 +32960,18 @@
         // ANTICIPO" se exige la fecha del 2do. pago, igual que al crear
         // la OC.
         var selectCondicionesGuardarOC = document.getElementById('editarCondicionesComercialesOC');
-        var nuevaCondicionPagoOC = (selectCondicionesGuardarOC && selectCondicionesGuardarOC.value) || null;
+        // Dos pagos (04/12/2026): se guarda "DOS PAGOS 80/20".
+        var condicionEditada = condicionPagoCapturada('editar');
+        if (condicionEditada.error) {
+          if (msg) msg.innerHTML = '<div class="alert">❌ ' + escapeHTML(condicionEditada.error) + '</div>';
+          return;
+        }
+        var nuevaCondicionPagoOC = condicionEditada.valor || null;
         var inputFechaPago2GuardarOC = document.getElementById('editarFechaPago2OC');
         var nuevaFechaPago2OC = (inputFechaPago2GuardarOC && inputFechaPago2GuardarOC.value) || null;
-        if (nuevaCondicionPagoOC === '50/50 FINIQUITO Y ANTICIPO' && !nuevaFechaPago2OC) {
-          if (msg) msg.innerHTML = '<div class="alert">❌ Captura la Fecha del 2do. pago (condición 50/50).</div>';
+        var dosPagosEditada = porcentajesDosPagosOC(nuevaCondicionPagoOC);
+        if (dosPagosEditada && !nuevaFechaPago2OC) {
+          if (msg) msg.innerHTML = '<div class="alert">❌ Captura la Fecha del 2do. pago (condición ' + (dosPagosEditada.es5050 ? '50/50' : 'Dos pagos') + ').</div>';
           return;
         }
         var inputFechaPagoGuardarOC = document.getElementById('editarFechaPagoOC');
@@ -32903,6 +32981,12 @@
           if (msg) msg.innerHTML = '<div class="alert">❌ Captura la fecha de pago.</div>';
           return;
         }
+        if (dosPagosEditada && !dosPagosEditada.es5050 && nuevaFechaPago2OC < nuevaFechaPagoOC) {
+          if (msg) msg.innerHTML = '<div class="alert">❌ La Fecha del 2do. pago no puede ser anterior a la Fecha de pago (1er. pago).</div>';
+          return;
+        }
+        var condicionAnteriorOC = String(oc.condicionpago || '');
+        var cambioCondicionOC = String(nuevaCondicionPagoOC || '') !== condicionAnteriorOC;
         var cambioFechaPagoOC = nuevaFechaPagoOC !== fechaPagoAnteriorOC;
         // Uso de CFDI (solo Administrador): solo se guarda si cambió.
         var selectUsoCFDIGuardarOC = document.getElementById('editarUsoCFDIOC');
@@ -33019,7 +33103,7 @@
             montomxn: nuevoMontoMXN,
             formatomembrete: nuevoFormatoOC,
             condicionpago: nuevaCondicionPagoOC,
-            fechapago2: nuevaCondicionPagoOC === '50/50 FINIQUITO Y ANTICIPO' ? nuevaFechaPago2OC : null
+            fechapago2: dosPagosEditada ? nuevaFechaPago2OC : null
           };
           if (cambioFechaPagoOC) updates.fechapago = nuevaFechaPagoOC;
           if (cambioNotasOC) updates.motivo = nuevasNotasOC || null;
@@ -33057,6 +33141,7 @@
             : '';
           if (cambioNotasOC) textoFechaBitacora += ' [NOTAS: ' + recortarNotaBitacora(notasAnterioresOC) + ' -> ' + recortarNotaBitacora(nuevasNotasOC) + ']';
           if (cambioUsoCFDIOC) textoFechaBitacora += ' [USO CFDI: ' + (usoCFDIAnteriorOC || 'SIN USO CFDI') + ' -> ' + (nuevoUsoCFDIOC || 'SIN USO CFDI') + ']';
+          if (cambioCondicionOC) textoFechaBitacora += ' [CONDICIONES: ' + (condicionAnteriorOC || 'SIN CONDICIONES') + ' -> ' + (nuevaCondicionPagoOC || 'SIN CONDICIONES') + ']';
           if (nuevoNombreProyOC) {
             textoFechaBitacora += ' [PROYECTO: ' + (oc.proyecto || NOMBRE_OC_SIN_PROYECTO) + ' -> ' + nuevoNombreProyOC + (updates.codigo ? '; FOLIO: ' + codigoAnteriorOC + ' -> ' + updates.codigo : '') + ']';
             if (updates.codigo) {
@@ -37388,6 +37473,7 @@
             solicitante: oc.responsable || oc.nombresolicitante || 'No definido',
             formatomembrete: oc.formatomembrete || '1',
             condicionpago: oc.condicionpago || '',
+            fechapago2: oc.fechapago2 || null,
             motivo: oc.motivo || null,
             productos: productos,
             cliente: oc.cliente || proyecto.cliente || proyecto.empresa || 'No especificado',
@@ -37500,32 +37586,131 @@
       };
 
       // Muestra/oculta la celda "Fecha del 2do. pago" cuando las
-      // condiciones comerciales de la OC son "50/50 FINIQUITO Y ANTICIPO".
+      // condiciones comerciales de la OC son de dos pagos: "50/50
+      // FINIQUITO Y ANTICIPO" o "Dos pagos" con el porcentaje de cada uno
+      // (04/12/2026; también muestra los porcentajes).
       window.actualizarVisibilidadFechaPago2OC = function() {
-        var select = document.getElementById('condicionesComercialesOC');
-        var grupo = document.getElementById('grupoFechaPago2OC');
-        if (!select || !grupo) return;
-        var es5050 = select.value === '50/50 FINIQUITO Y ANTICIPO';
-        grupo.classList.toggle('hidden', !es5050);
-        if (!es5050) {
-          var input = document.getElementById('fechaPago2OC');
-          if (input) input.value = '';
-        }
+        actualizarCamposDosPagos('crear');
       };
 
       // Igual que arriba, pero para el select de condiciones comerciales
       // del editor "✏️ Editar Productos y Formato" (solo Administrador).
       window.actualizarVisibilidadFechaPago2EditarOC = function() {
-        var select = document.getElementById('editarCondicionesComercialesOC');
-        var grupo = document.getElementById('grupoEditarFechaPago2OC');
-        if (!select || !grupo) return;
-        var es5050 = select.value === '50/50 FINIQUITO Y ANTICIPO';
-        grupo.classList.toggle('hidden', !es5050);
-        if (!es5050) {
-          var input = document.getElementById('editarFechaPago2OC');
-          if (input) input.value = '';
-        }
+        actualizarCamposDosPagos('editar');
       };
+
+      // ===== CONDICIÓN "DOS PAGOS" CON PORCENTAJES (04/12/2026) =====
+      // Además del 50/50, la OC puede pagarse en dos pagos con el
+      // porcentaje que se elija (80/20, 70/30…). Se guarda en
+      // ordenes.condicionpago como "DOS PAGOS 80/20" (1er. pago / 2do.
+      // pago, enteros que suman 100) y la fecha del 2do. pago en
+      // fechapago2, igual que el 50/50. Al registrar el pago, el primero se
+      // propone como parcialidad de ese porcentaje y el segundo como pago
+      // completo. No requiere SQL.
+      var CONDICION_PAGO_5050 = '50/50 FINIQUITO Y ANTICIPO';
+      var CONDICION_PAGO_DOS_PAGOS = 'DOS PAGOS';
+      // { p1, p2, es5050 } si la condición es de dos pagos; si no, null.
+      function porcentajesDosPagosOC(condicion) {
+        var c = String(condicion || '').trim().toUpperCase();
+        if (c === CONDICION_PAGO_5050) return { p1: 50, p2: 50, es5050: true };
+        var m = /^DOS PAGOS\s+(\d{1,2})\s*\/\s*(\d{1,2})$/.exec(c);
+        if (!m) return null;
+        var p1 = Number(m[1]), p2 = Number(m[2]);
+        if (p1 < 1 || p2 < 1 || p1 + p2 !== 100) return null;
+        return { p1: p1, p2: p2, es5050: false };
+      }
+      function condicionDosPagosTexto(p1, p2) { return CONDICION_PAGO_DOS_PAGOS + ' ' + p1 + '/' + p2; }
+      // Texto legible (PDF y avisos): "DOS PAGOS: 80% Y 20%".
+      function textoCondicionPagoOC(condicion) {
+        var dp = porcentajesDosPagosOC(condicion);
+        if (dp && !dp.es5050) return 'DOS PAGOS: ' + dp.p1 + '% Y ' + dp.p2 + '%';
+        return String(condicion || '');
+      }
+      function camposDosPagos(modo) {
+        var ed = modo === 'editar';
+        return {
+          select: document.getElementById(ed ? 'editarCondicionesComercialesOC' : 'condicionesComercialesOC'),
+          grupoFecha2: document.getElementById(ed ? 'grupoEditarFechaPago2OC' : 'grupoFechaPago2OC'),
+          fecha2: document.getElementById(ed ? 'editarFechaPago2OC' : 'fechaPago2OC'),
+          grupoPct: document.getElementById(ed ? 'grupoEditarPorcentajesDosPagosOC' : 'grupoPorcentajesDosPagosOC'),
+          pct1: document.getElementById(ed ? 'editarPorcentajePago1OC' : 'porcentajePago1OC'),
+          pct2: document.getElementById(ed ? 'editarPorcentajePago2OC' : 'porcentajePago2OC'),
+          info: document.getElementById(ed ? 'infoEditarDosPagosOC' : 'infoDosPagosOC')
+        };
+      }
+      function actualizarCamposDosPagos(modo) {
+        var c = camposDosPagos(modo);
+        if (!c.select) return;
+        var esDos = c.select.value === CONDICION_PAGO_DOS_PAGOS;
+        var conFecha2 = esDos || c.select.value === CONDICION_PAGO_5050;
+        if (c.grupoFecha2) c.grupoFecha2.classList.toggle('hidden', !conFecha2);
+        if (!conFecha2 && c.fecha2) c.fecha2.value = '';
+        if (c.grupoPct) c.grupoPct.classList.toggle('hidden', !esDos);
+        if (!esDos) {
+          if (c.pct1) c.pct1.value = '';
+          if (c.pct2) c.pct2.value = '';
+        }
+        actualizarInfoDosPagos(modo);
+      }
+      // Al escribir un porcentaje, el otro se completa a 100.
+      window.cambiarPorcentajeDosPagos = function(modo, cual) {
+        var c = camposDosPagos(modo);
+        var origen = cual === 2 ? c.pct2 : c.pct1;
+        var otro = cual === 2 ? c.pct1 : c.pct2;
+        if (!origen || !otro) return;
+        var txt = String(origen.value || '').trim();
+        var v = Number(txt);
+        if (txt !== '' && Number.isInteger(v) && v >= 1 && v <= 99) otro.value = String(100 - v);
+        else if (txt === '') otro.value = '';
+        actualizarInfoDosPagos(modo);
+      };
+      // Lee los porcentajes capturados: { p1, p2 } o { error }.
+      function leerPorcentajesDosPagos(modo) {
+        var c = camposDosPagos(modo);
+        var t1 = String((c.pct1 && c.pct1.value) || '').trim();
+        var t2 = String((c.pct2 && c.pct2.value) || '').trim();
+        var p1 = Number(t1), p2 = Number(t2);
+        if (t1 === '' || t2 === '') return { error: 'Captura el porcentaje de cada pago (condición Dos pagos), por ejemplo 80 y 20.' };
+        if (!Number.isInteger(p1) || !Number.isInteger(p2) || p1 < 1 || p2 < 1 || p1 > 99 || p2 > 99) return { error: 'Cada porcentaje debe ser un número entero de 1 a 99 (condición Dos pagos).' };
+        if (p1 + p2 !== 100) return { error: 'Los porcentajes de los dos pagos deben sumar 100% (ahora suman ' + (p1 + p2) + '%).' };
+        return { p1: p1, p2: p2 };
+      }
+      // Debajo de los porcentajes: monto de cada pago con el total de la OC.
+      // El total lo da recalcularTotal / recalcularTotalEditarOC (que
+      // llaman aquí al cambiar los productos); sin total, se recalcula.
+      function actualizarInfoDosPagos(modo, totalDado) {
+        var c = camposDosPagos(modo);
+        if (!c.info) return;
+        if (!c.select || c.select.value !== CONDICION_PAGO_DOS_PAGOS) { c.info.textContent = ''; return; }
+        var pct = leerPorcentajesDosPagos(modo);
+        if (pct.error) { c.info.textContent = 'Escribe el porcentaje del 1er. pago; el 2do. se completa solo (suman 100%).'; return; }
+        if (typeof totalDado !== 'number') {
+          var recalc = modo === 'editar' ? window.recalcularTotalEditarOC : window.recalcularTotal;
+          if (typeof recalc === 'function') { try { recalc(); return; } catch (eTot) {} }
+          totalDado = 0;
+        }
+        var total = totalDado, moneda = 'MXN';
+        if (modo === 'editar') {
+          var ocEd = (typeof editandoOCIndex === 'number' && ordenes[editandoOCIndex]) ? ordenes[editandoOCIndex] : null;
+          moneda = (ocEd && ocEd.moneda) || 'MXN';
+        } else {
+          var selMon = document.getElementById('monedaOC');
+          moneda = (selMon && selMon.value) || 'MXN';
+        }
+        if (!(total > 0)) { c.info.textContent = '1er. pago: ' + pct.p1 + '% · 2do. pago: ' + pct.p2 + '% (agrega los productos para ver el monto de cada pago).'; return; }
+        var m1 = Math.round(total * pct.p1) / 100;
+        var m2 = Math.round((total - m1) * 100) / 100;
+        c.info.textContent = '1er. pago (' + pct.p1 + '%): ' + formatoMoneda(m1, moneda) + ' ' + moneda + ' · 2do. pago (' + pct.p2 + '%): ' + formatoMoneda(m2, moneda) + ' ' + moneda;
+      }
+      // Condición que se guarda según lo elegido: { valor } o { error }.
+      function condicionPagoCapturada(modo) {
+        var c = camposDosPagos(modo);
+        var v = c.select ? c.select.value : '';
+        if (v !== CONDICION_PAGO_DOS_PAGOS) return { valor: v };
+        var pct = leerPorcentajesDosPagos(modo);
+        if (pct.error) return { error: pct.error };
+        return { valor: condicionDosPagosTexto(pct.p1, pct.p2) };
+      }
 
       // ============================================================
       // RECOPILAR DATOS DEL FORMULARIO DE CREAR OC
@@ -37708,9 +37893,18 @@
         var regimenFiscalSeleccionado = document.getElementById('regimenFiscalOC') ? document.getElementById('regimenFiscalOC').value : '';
         if (!regimenFiscalSeleccionado) { mostrarError('Selecciona el Régimen fiscal.'); return null; }
         if (!condicionPagoSeleccionada) { mostrarError('Selecciona las Condiciones comerciales.'); return null; }
+        // Dos pagos (04/12/2026): se guarda "DOS PAGOS 80/20".
+        var condicionCapturada = condicionPagoCapturada('crear');
+        if (condicionCapturada.error) { mostrarError(condicionCapturada.error); return null; }
+        condicionPagoSeleccionada = condicionCapturada.valor;
         var fechaPago2 = document.getElementById('fechaPago2OC') ? (document.getElementById('fechaPago2OC').value || null) : null;
-        if (condicionPagoSeleccionada === '50/50 FINIQUITO Y ANTICIPO' && !fechaPago2) {
-          mostrarError('Captura la Fecha del 2do. pago (condición 50/50).');
+        var dosPagosNueva = porcentajesDosPagosOC(condicionPagoSeleccionada);
+        if (dosPagosNueva && !fechaPago2) {
+          mostrarError(dosPagosNueva.es5050 ? 'Captura la Fecha del 2do. pago (condición 50/50).' : 'Captura la Fecha del 2do. pago (condición Dos pagos).');
+          return null;
+        }
+        if (dosPagosNueva && !dosPagosNueva.es5050 && fechaPago && fechaPago2 < String(fechaPago).slice(0, 10)) {
+          mostrarError('La Fecha del 2do. pago no puede ser anterior a la Fecha de pago (1er. pago).');
           return null;
         }
 
@@ -37874,6 +38068,9 @@
           referencia: datos.referencia,
           formatomembrete: datos.formatomembrete || '1',
           condicionpago: datos.condicionpago || null,
+          // Fecha del 2do. pago (50/50 o Dos pagos): se pedía en el
+          // formulario pero no se guardaba al crear la OC (04/12/2026).
+          fechapago2: datos.fechapago2 || null,
           notificacion_enviada: false,
           es_multiproyecto: datos.es_multiproyecto || false,
           proyectos_multi: datos.proyectos_multi || [],
@@ -38002,6 +38199,9 @@
           referencia: datos.referencia,
           formatomembrete: datos.formatomembrete || '1',
           condicionpago: datos.condicionpago || null,
+          // Fecha del 2do. pago (50/50 o Dos pagos): se pedía en el
+          // formulario pero no se guardaba al crear la OC (04/12/2026).
+          fechapago2: datos.fechapago2 || null,
           notificacion_enviada: false,
           es_multiproyecto: datos.es_multiproyecto || false,
           proyectos_multi: datos.proyectos_multi || [],
@@ -38072,7 +38272,7 @@
         if (selectProyecto) selectProyecto.selectedIndex = 0;
 
         ['proveedor', 'sucursal', 'rfc', 'direccion', 'direccionEntrega', 'cp',
-          'fechaPago', 'fechaPago2OC', 'fechaEntrega', 'notasOC', 'conceptoOC', 'banco', 'cuenta', 'clabe',
+          'fechaPago', 'fechaPago2OC', 'porcentajePago1OC', 'porcentajePago2OC', 'fechaEntrega', 'notasOC', 'conceptoOC', 'banco', 'cuenta', 'clabe',
           'swift', 'cie', 'referencia', 'paridadInicial',
           'solicitanteTelefonoOC', 'solicitanteEmailOC', 'responsableEntregaOC', 'sucursalEntregaOC', 'nombreProyectoSinProyOC'].forEach(function(id) {
           var el = document.getElementById(id);
@@ -38104,6 +38304,8 @@
 
         var condicionesComercialesOC = document.getElementById('condicionesComercialesOC');
         if (condicionesComercialesOC) condicionesComercialesOC.selectedIndex = 0;
+        // Oculta la fecha del 2do. pago y los porcentajes (Dos pagos).
+        if (typeof window.actualizarVisibilidadFechaPago2OC === 'function') window.actualizarVisibilidadFechaPago2OC();
 
         var ocEsMultiproyecto = document.getElementById('ocEsMultiproyecto');
         if (ocEsMultiproyecto) ocEsMultiproyecto.checked = false;
@@ -38153,6 +38355,7 @@
             solicitante: oc.responsable || oc.nombresolicitante || 'No definido',
             formatomembrete: oc.formatomembrete || '1',
             condicionpago: oc.condicionpago || '',
+            fechapago2: oc.fechapago2 || null,
             motivo: oc.motivo || null,
             productos: productos,
             cliente: oc.cliente || proyecto.cliente || proyecto.empresa || 'No especificado',
@@ -38673,19 +38876,34 @@
         var bottomX2 = margin + bottomW + bottomGap;
         var bottomHeaderH = 16;
 
+        // Dos pagos (04/12/2026): "DOS PAGOS: 80% ($X) Y 20% ($Y)" y, abajo,
+        // la fecha del 2do. pago. El 50/50 y las demás, igual que antes.
+        var dosPagosPDF = porcentajesDosPagosOC(datos.condicionpago);
+        var esDosPagosPDF = !!(dosPagosPDF && !dosPagosPDF.es5050);
         var textoCondiciones = datos.condicionpago
           ? String(datos.condicionpago)
           : 'Sin condiciones comerciales especificadas.';
+        if (esDosPagosPDF) {
+          var totalDosPagosPDF = Number(datos.montototal) || 0;
+          var m1DosPagosPDF = Math.round(totalDosPagosPDF * dosPagosPDF.p1) / 100;
+          var monDosPagosPDF = datos.moneda || 'MXN';
+          // La moneda va abajo ("Moneda:"), igual que el total.
+          textoCondiciones = 'DOS PAGOS: ' + dosPagosPDF.p1 + '% (' + formatoMoneda(m1DosPagosPDF, monDosPagosPDF) + ') Y ' +
+            dosPagosPDF.p2 + '% (' + formatoMoneda(Math.round((totalDosPagosPDF - m1DosPagosPDF) * 100) / 100, monDosPagosPDF) + ')';
+        }
         doc.setFontSize(FUENTE_CAMPO_OC);
         var lineasCondiciones = doc.splitTextToSize(textoCondiciones, bottomW - 24);
 
         var camposCondicionesExtra = [
-          { label: 'Fecha de Pago:', value: datos.fechapago ? fechaSoloDia(datos.fechapago).toLocaleDateString() : 'N/A', sufijo: { label: 'Moneda:', value: datos.moneda || 'N/A' } },
+          { label: 'Fecha de Pago:', value: datos.fechapago ? fechaSoloDia(datos.fechapago).toLocaleDateString() : 'N/A', sufijo: { label: 'Moneda:', value: datos.moneda || 'N/A' } }
+        ].concat(esDosPagosPDF ? [
+          { label: 'Fecha 2do. pago:', value: datos.fechapago2 ? fechaSoloDia(datos.fechapago2).toLocaleDateString() : 'N/A' }
+        ] : []).concat([
           { label: 'Método de pago:', value: formatoMetodoPagoPDF(datos.metodopago) },
           { label: 'Notas:', value: datos.motivo || 'Sin notas.' },
           // Fecha de entrega, debajo de las notas.
           { label: 'Fecha de entrega:', value: datos.fechaentrega ? fechaSoloDia(datos.fechaentrega).toLocaleDateString() : 'N/A' }
-        ];
+        ]);
         if (datos.moneda === 'USD') {
           // Tres casos posibles para una OC en USD:
           // 1) Aún no llega a la aprobación del Jefe (CREADA /
