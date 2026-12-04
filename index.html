@@ -41968,6 +41968,15 @@
 
       var RE_SOCIEDAD = /\s(S ?A( ?P ?I| ?B)?( DE C ?V)?|S DE R ?L( DE C ?V)?|S ?R ?L|S ?C|S ?A ?S|S ?P ?R( DE R ?L)?|S ?C ?P|S DE S ?S)$/;
       var RE_PROHIBIDOS_TEXTO = /[ÑñÁÉÍÓÚÜáéíóúü.#\/&%$"'´`¨]/;
+      // Dígito verificador de la CLABE: pesos 3, 7, 1 sobre los primeros 17
+      // dígitos; (10 - suma mod 10) mod 10 debe ser el dígito 18.
+      function clabeDigitoVerificadorValido(clabe) {
+        var c = String(clabe || '');
+        if (!/^[0-9]{18}$/.test(c)) return false;
+        var pesos = [3, 7, 1], suma = 0;
+        for (var i = 0; i < 17; i++) suma += (Number(c.charAt(i)) * pesos[i % 3]) % 10;
+        return (10 - (suma % 10)) % 10 === Number(c.charAt(17));
+      }
       function erroresReglaValor(valor, tipo) {
         var v = String(valor == null ? '' : valor).trim();
         if (!v) return [];
@@ -42006,7 +42015,12 @@
         if (tipo === 'chatid' && !/^-?[0-9]+$/.test(v)) e.push('el chat ID de Telegram lleva solo números');
         if (tipo === 'rfc' && !/^[A-Z]{3,4}[0-9]{6}[A-Z0-9]{3}$/.test(v)) e.push('RFC inválido: 12 caracteres (moral) o 13 (física), sin espacios ni guiones');
         if (tipo === 'cp' && !/^[0-9]{5}$/.test(v)) e.push('el código postal lleva 5 dígitos');
-        if (tipo === 'clabe' && !/^[0-9]{18}$/.test(v)) e.push('la CLABE lleva 18 dígitos');
+        // CLABE (04/12/2026): 18 dígitos con los ceros del inicio y dígito
+        // verificador correcto. Una CLABE copiada de Excel pierde los ceros
+        // iniciales y su último dígito (Excel solo guarda 15 cifras), p. ej.
+        // 002222056100137771 -> 2222056100137770.
+        if (tipo === 'clabe' && !/^[0-9]{18}$/.test(v)) e.push('la CLABE lleva 18 dígitos, con los ceros del inicio (p. ej. 002…)');
+        else if (tipo === 'clabe' && !clabeDigitoVerificadorValido(v)) e.push('la CLABE no es válida: su último dígito no corresponde (revisa que no le falten ceros al inicio ni tenga dígitos cambiados, por ejemplo al copiarla de Excel)');
         if (tipo === 'tel' && !/^(\+[0-9]{1,3})?[0-9]{10}$/.test(v)) e.push('el teléfono lleva 10 dígitos, con lada internacional opcional al inicio (+52), sin espacios ni guiones');
         if (tipo === 'email' && !/^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v)) e.push('email inválido (usuario@dominio.com)');
         if (tipo === 'uuid' && !/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/.test(v)) e.push('UUID inválido: 36 caracteres en grupos 8-4-4-4-12');
