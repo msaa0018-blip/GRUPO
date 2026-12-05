@@ -6689,7 +6689,7 @@
           <div class="fila-cfdi-entrega">
             <select id="usoCFDI"><option value="G01">G01 - ADQUISICION DE MERCANCIAS</option><option value="G02">G02 - DEVOLUCIONES, DESCUENTOS O BONIFICACIONES</option><option value="G03">G03 - GASTOS EN GENERAL</option><option value="I01">I01 - CONSTRUCCIONES</option><option value="I02">I02 - MOBILIARIO Y EQUIPO DE OFICINA POR INVERSIONES</option><option value="I03">I03 - EQUIPO DE TRANSPORTE</option><option value="I04">I04 - EQUIPO DE COMPUTO Y ACCESORIOS</option><option value="I05">I05 - DADOS, TROQUELES, MOLDES, MATRICES Y HERRAMENTAL</option><option value="I06">I06 - COMUNICACIONES TELEFONICAS</option><option value="I07">I07 - COMUNICACIONES SATELITALES</option><option value="I08">I08 - OTRAS MAQUINAS Y EQUIPO</option><option value="D01">D01 - HONORARIOS MEDICOS, DENTALES Y GASTOS HOSPITALARIOS</option><option value="D02">D02 - GASTOS MEDICOS POR INCAPACIDAD O DISCAPACIDAD</option><option value="D03">D03 - GASTOS FUNERALES</option><option value="D04">D04 - DONATIVOS</option><option value="D05">D05 - INTERESES REALES EFECTIVAMENTE PAGADOS POR CREDITOS HIPOTECARIOS (CASA HABITACION)</option><option value="D06">D06 - APORTACIONES VOLUNTARIAS AL SAR</option><option value="D07">D07 - PRIMAS POR SEGUROS DE GASTOS MEDICOS</option><option value="D08">D08 - GASTOS DE TRANSPORTACION ESCOLAR OBLIGATORIA</option><option value="D09">D09 - DEPOSITOS EN CUENTAS PARA EL AHORRO, PRIMAS QUE TENGAN COMO BASE PLANES DE PENSIONES</option><option value="D10">D10 - PAGOS POR SERVICIOS EDUCATIVOS (COLEGIATURAS)</option><option value="S01">S01 - SIN EFECTOS FISCALES</option><option value="CP01">CP01 - PAGOS</option><option value="CN01">CN01 - NOMINA</option><option value="P01">P01 - POR DEFINIR</option></select>
             <input id="direccionEntrega" placeholder="Dirección de entrega *">
-            <input id="cp" placeholder="Código Postal" style="min-width:100px;">
+            <input id="cp" placeholder="C.P. de entrega" style="min-width:100px;">
             <select id="monedaOC" onchange="window.mostrarParidadInicial(); window.autocompletarProveedorOC();"><option value="MXN">Pesos (MXN)</option><option value="USD">Dólares (USD)</option></select>
             <input id="paridadInicial" type="number" placeholder="Tipo Cambio" style="display:none;">
             <span id="paridadInicialLabel" class="paridad-label" style="display:none;">(MXN/USD)</span>
@@ -38470,6 +38470,9 @@
         if (!datos.provNombreComercial) datos.provNombreComercial = (prov.nombre_comercial || '').trim();
         if (!datos.provTelefono && prov.telefono) datos.provTelefono = prov.telefono;
         if (!datos.provEmail && prov.email) datos.provEmail = prov.email;
+        // C.P. del proveedor (04/12/2026): el del catálogo. El "C.P." que se
+        // captura en la OC es el de la dirección de entrega.
+        if (!datos.provCP && prov.cp) datos.provCP = String(prov.cp).trim();
       }
 
       async function generarPDFParaPreviewInterno(datos, ocExistente) {
@@ -38786,7 +38789,9 @@
           { label: 'Nombre Comercial:', value: datos.provNombreComercial || (proveedorMatchEmail ? proveedorMatchEmail.nombre_comercial : '') || 'N/A' },
           { label: 'Sucursal:', value: datos.sucursal || 'N/A' },
           { label: 'RFC:', value: datos.rfc },
-          { label: 'C.P.:', value: datos.cp || '' },
+          // C.P. registrado del proveedor (antes salía el C.P. capturado en
+          // la OC, que es el de la dirección de entrega).
+          { label: 'C.P.:', value: datos.provCP || 'N/A' },
           { label: 'Teléfono:', value: proveedorTelefono },
           { label: 'Email:', value: proveedorEmail }
         ];
@@ -38937,10 +38942,14 @@
         // Condiciones de entrega: lugar, responsable, sucursal y, si
         // aplica, la paquetería utilizada.
         var camposEntregaCondiciones = [
-          { label: 'Lugar de entrega:', value: datos.direccionentrega || 'N/A' },
+          { label: 'Lugar de entrega:', value: datos.direccionentrega || 'N/A' }
+        ].concat(datos.cp ? [
+          // C.P. capturado en la OC, junto a la dirección de entrega.
+          { label: 'C.P. de entrega:', value: String(datos.cp).trim() }
+        ] : []).concat([
           { label: 'Responsable de entrega:', value: datos.responsableentrega || 'N/A' },
           { label: 'Sucursal:', value: datos.sucursalentrega || 'N/A' }
-        ];
+        ]);
         if (datos.paqueteria) {
           camposEntregaCondiciones.push({ label: 'Paquetería:', value: datos.paqueteria });
         }
@@ -41932,7 +41941,7 @@
         // caracteres especiales (# / & % $ " ' ...); van en MAYÚSCULAS y
         // sin Ñ ni acentos.
         add(['notasOC', 'editarNotasOC'], 'descripcion', 'Notas');
-        add(['cp'], 'cp', 'Código postal');
+        add(['cp'], 'cp', 'C.P. de entrega');
         add(['sucursal', 'responsableEntregaOC', 'sucursalEntregaOC'], 'texto', 'Sucursal / responsable de entrega');
         add(['referencia'], 'texto', 'Referencia de pago');
         add(['editarJustificacionOC'], 'descripcion', 'Justificación de la edición');
