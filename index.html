@@ -2229,6 +2229,8 @@
     box-sizing: border-box;
   }
   #visualizarModal.active { display: flex }
+  /* Abierto desde la ventana de pago (04/12/2026): encima de ella. */
+  #visualizarModal.sobre-modal { z-index: 2300; }
   #visualizarModal .modal-content {
     background: var(--modal-surface);
     border-radius: var(--modal-radius);
@@ -5886,6 +5888,7 @@
           <div class="modal-body">
             <p class="text-muted" style="margin-bottom:12px;">Para registrar un pago es obligatorio indicar si es el pago completo, una parcialidad o un pago de más, el monto pagado y adjuntar el comprobante (PDF). La OC queda PAGADA solo cuando se cubre su total.</p>
             <div id="comprobantePagoResumen" class="pago-oc-resumen"></div>
+            <button type="button" class="full-width" id="btnVisualizarOCPago" onclick="window.visualizarOCDesdePago()" style="margin:0 0 12px;">👁️ Visualizar OC</button>
             <div id="comprobantePagoSaldoProveedor" class="saldo-favor-caja hidden"></div>
             <div class="grupo-formulario">
               <label style="font-weight:500;">Tipo de pago *</label>
@@ -22523,6 +22526,19 @@
         document.getElementById('comprobantePagoModal').classList.add('active');
       };
 
+      // "👁️ Visualizar OC" en la ventana de pago (04/12/2026), también al
+      // entrar con el link de pago: abre el PDF de la OC encima de la
+      // ventana; al cerrarlo se vuelve a la ventana de pago (no cierra la
+      // sesión del link).
+      window.visualizarOCDesdePago = async function() {
+        var oc = ocComprobantePagoEnCurso();
+        var idx = oc ? ordenes.indexOf(oc) : -1;
+        if (idx === -1) { alert('No se encontró la OC de este pago.'); return; }
+        document.getElementById('visualizarModal').classList.add('sobre-modal');
+        await window.visualizarOC(idx);
+        if (!document.getElementById('visualizarModal').classList.contains('active')) document.getElementById('visualizarModal').classList.remove('sobre-modal');
+      };
+
       window.cancelarComprobantePago = function() {
         indexComprobantePagoPendiente = null;
         comprobantePagoArchivoPendiente = null;
@@ -23293,6 +23309,45 @@
       // reacciona 👍 a este aviso.
       var USUARIO_PAGOS_OC = 'CCHF';
       function linkPagoOC(oc) { return URL_APP_TELEGRAM + '?pago=' + oc.id; }
+
+      // ===== PDF DE LA OC EN LOS AVISOS DE PAGO A CCHF (04/12/2026) =====
+      // Los avisos de pago a CCHF llevan un link directo al PDF de la OC.
+      // El PDF se genera igual que "Visualizar OC" y se sube a Storage
+      // (bucket facturas-oc, carpeta oc-pdf/, como el reporte CXP del 29);
+      // su dirección se guarda en ordenes.pdf_oc_url (SQL
+      // pdf_oc_aviso_cchf.sql) para reutilizarla en los avisos diarios,
+      // también en el que manda el servidor a las 9:00. Al autorizarse la
+      // OC se genera de nuevo (forzar); al editarla el Administrador se
+      // borra la dirección para que el siguiente aviso lleve el PDF nuevo.
+      // Si algo falla, el aviso sale sin el link.
+      async function urlPDFOCParaAviso(oc, forzar) {
+        try {
+          if (!oc) return '';
+          if (!forzar && oc.pdf_oc_url) return oc.pdf_oc_url;
+          var proyecto = proyectoDeOC(oc);
+          if (!proyecto) return oc.pdf_oc_url || '';
+          var datos = datosOCParaPDF(oc, proyecto);
+          datos.codigo = oc.codigo;
+          var doc = await generarPDFParaPreview(datos, oc);
+          var blob = doc.output('blob');
+          var nombre = String(oc.codigo || ('OC-' + oc.id)).replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 90);
+          var ruta = 'oc-pdf/' + nombre + '-' + Date.now() + '.pdf';
+          var sub = await supabase.storage.from('facturas-oc').upload(ruta, blob, { contentType: 'application/pdf', upsert: false });
+          if (sub.error) throw sub.error;
+          var url = supabase.storage.from('facturas-oc').getPublicUrl(ruta).data.publicUrl;
+          if (!url) return '';
+          var up = await supabase.from('ordenes').update({ pdf_oc_url: url }).eq('id', oc.id);
+          if (up.error) console.warn('No se guardó el link del PDF de la OC (¿falta ejecutar pdf_oc_aviso_cchf.sql?):', up.error.message || up.error);
+          oc.pdf_oc_url = url;
+          return url;
+        } catch (e) {
+          console.warn('No se pudo preparar el PDF de la OC para el aviso de pago:', e);
+          return (oc && oc.pdf_oc_url) || '';
+        }
+      }
+      function lineaPDFOCTelegram(url) {
+        return url ? '📄 Ver OC (PDF):\n' + escaparHTMLTelegram(url) + '\n\n' : '';
+      }
       async function notificarPagoPendienteCCHF(oc, autorizo) {
         var res = { enviados: [], sinChatId: [], fallidos: [], motivo: '' };
         try {
@@ -23319,6 +23374,7 @@
             (textoDosPagosAv ? esc(textoDosPagosAv) : '') + '\n' +
             '📅 <b>Fecha de pago:</b> ' + esc(fechaCortaTelegram(oc.fechapago)) + '\n' +
             '✅ <b>Autorizó:</b> ' + esc(autorizo || '—') + '\n\n' +
+            lineaPDFOCTelegram(await urlPDFOCParaAviso(oc, true)) +
             '👉 Subir comprobante de pago:\n' + esc(linkPagoOC(oc));
           var chatId = await obtenerTelegramChatIdUsuario(USUARIO_PAGOS_OC);
           if (!chatId) {
@@ -23608,9 +23664,13 @@
               lineasDatosOCTelegram(oc) +
               '💲 <b>Pendiente por pagar:</b> ' + esc(formatoMoneda(m.pendiente, m.moneda) + ' ' + m.moneda) + '\n' +
               (esParcial ? '📊 <b>Pagado:</b> ' + esc(formatoMoneda(m.pagado, m.moneda) + ' de ' + formatoMoneda(m.total, m.moneda)) + '\n' : '') +
+              // Condiciones comerciales y fecha de pago de la OC (04/12/2026).
+              '💳 <b>Condición:</b> ' + esc(oc.condicionpago || '—') + '\n' +
+              (esParcial ? '📅 <b>Fecha de pago:</b> ' + esc(oc.fechapago ? fechaCortaTelegram(oc.fechapago) : '—') + '\n' : '') +
               '📅 <b>' + (esParcial ? 'Fecha programada' : 'Fecha de pago') + ':</b> ' +
               esc(fechaObj ? fechaCortaTelegram(fechaObj) + (diasAtraso > 0 ? ' (hace ' + textoDias(diasAtraso) + ')' : ' (hoy)') : '—') + '\n\n' +
               'Este aviso se repite cada día mientras la OC siga sin pagarse.\n' +
+              lineaPDFOCTelegram(await urlPDFOCParaAviso(oc, false)) +
               '👉 Subir comprobante de pago:\n' + esc(linkPagoOC(oc));
             await enviarTelegramAChat(chatId, texto, USUARIO_PAGOS_OC, 'OC por pagar ' + (oc.codigo || oc.id));
           }
@@ -33108,6 +33168,9 @@
           if (cambioFechaPagoOC) updates.fechapago = nuevaFechaPagoOC;
           if (cambioNotasOC) updates.motivo = nuevasNotasOC || null;
           if (cambioUsoCFDIOC) updates.usocfdi = nuevoUsoCFDIOC || null;
+          // PDF de la OC en los avisos a CCHF (04/12/2026): con la OC
+          // editada, el siguiente aviso genera el PDF de nuevo.
+          if (oc.pdf_oc_url) updates.pdf_oc_url = null;
           if (nuevoNombreProyOC) {
             updates.proyecto = nuevoNombreProyOC;
             if (nuevoCodigoOC && nuevoCodigoOC !== oc.codigo) updates.codigo = nuevoCodigoOC;
@@ -33136,6 +33199,7 @@
           }
           var { error } = await supabase.from('ordenes').update(updates).eq('id', oc.id);
           if (error) throw error;
+          if ('pdf_oc_url' in updates) oc.pdf_oc_url = null;
           var textoFechaBitacora = cambioFechaPagoOC
             ? ' [FECHA DE PAGO: ' + (fechaPagoAnteriorOC ? fechaSoloDia(fechaPagoAnteriorOC).toLocaleDateString('es-MX') : 'SIN FECHA') + ' -> ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ']'
             : '';
@@ -37519,7 +37583,7 @@
       };
 
       window.cerrarVisualizar = function() {
-        document.getElementById('visualizarModal').classList.remove('active');
+        document.getElementById('visualizarModal').classList.remove('active', 'sobre-modal');
         var contenedor = document.getElementById('visualizarFrame');
         if (contenedor) contenedor.innerHTML = '';
         visualizarOCData = null;
