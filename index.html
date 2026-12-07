@@ -23404,44 +23404,63 @@
           }
           var montoTxt = formatoMoneda(m.total, m.moneda) + ' ' + m.moneda +
             (oc.moneda === 'USD' && m.moneda === 'MXN' ? ' (OC en USD ' + formatoMoneda(Number(oc.montototal) || 0, 'USD') + ', paridad ' + oc.tipocambio + ')' : '');
-          var texto =
-            '💰 <b>OC AUTORIZADA — PENDIENTE DE PAGO</b>\n\n' +
-            lineasDatosOCTelegram(oc) +
-            '💲 <b>A pagar:</b> ' + esc(montoTxt) + '\n' +
-            '💳 <b>Condición:</b> ' + esc(oc.condicionpago || '—') +
-            (es5050 ? esc(' (2 pagos: ' + fechaCortaTelegram(oc.fechapago) + ' y ' + fechaCortaTelegram(oc.fechapago2) + ')') : '') +
-            (textoDosPagosAv ? esc(textoDosPagosAv) : '') + '\n' +
-            '📅 <b>Fecha de pago:</b> ' + esc(fechaCortaTelegram(oc.fechapago)) + '\n' +
-            '✅ <b>Autorizó:</b> ' + esc(autorizo || '—') + '\n\n' +
-            lineaPDFOCTelegram(await urlPDFOCParaAviso(oc, true)) +
-            '👉 Subir comprobante de pago:\n' + esc(linkPagoOC(oc));
+          var urlPDFAv = await urlPDFOCParaAviso(oc, true);
+          // Dos pagos (07/12/2026): un solo mensaje con los dos pagos
+          // solicitados (porcentaje, monto y fecha de cada uno). Un solo pago:
+          // el aviso de siempre.
+          var textos = dosPagosAv ? textosAvisoPorPagoOC(oc, m, dosPagosAv, urlPDFAv, { autorizo: autorizo || '—', totalTexto: montoTxt }) : null;
+          if (!textos) {
+            textos = [
+              '💰 <b>OC AUTORIZADA — PENDIENTE DE PAGO</b>\n\n' +
+              lineasDatosOCTelegram(oc) +
+              '💲 <b>A pagar:</b> ' + esc(montoTxt) + '\n' +
+              '💳 <b>Condición:</b> ' + esc(oc.condicionpago || '—') +
+              (es5050 ? esc(' (2 pagos: ' + fechaCortaTelegram(oc.fechapago) + ' y ' + fechaCortaTelegram(oc.fechapago2) + ')') : '') +
+              (textoDosPagosAv ? esc(textoDosPagosAv) : '') + '\n' +
+              '📅 <b>Fecha de pago:</b> ' + esc(fechaCortaTelegram(oc.fechapago)) + '\n' +
+              '✅ <b>Autorizó:</b> ' + esc(autorizo || '—') + '\n\n' +
+              lineaPDFOCTelegram(urlPDFAv) +
+              '👉 Subir comprobante de pago:\n' + esc(linkPagoOC(oc))
+            ];
+          }
           var chatId = await obtenerTelegramChatIdUsuario(USUARIO_PAGOS_OC);
           if (!chatId) {
             console.warn('Aviso de pago pendiente: ' + USUARIO_PAGOS_OC + ' no tiene Chat ID de Telegram registrado.');
             res.sinChatId.push(USUARIO_PAGOS_OC);
             return res;
           }
-          var payload = { chat_id: chatId, text: texto, parse_mode: 'HTML', disable_web_page_preview: true };
-          var ref = { tabla: 'ordenes', id: oc.id, columna: 'telegram_pago_message_id' };
-          var r = await telegramAPI('sendMessage', payload);
-          if (r.ok) {
-            var idMensaje = r.result && r.result.message_id;
-            if (idMensaje) {
-              // El aviso de "OC AUTORIZADA" cuenta como el aviso diario de hoy.
-              var cambiosAviso = { telegram_pago_message_id: idMensaje, aviso_pago_programado_en: new Date().toISOString() };
-              var { error } = await supabase.from('ordenes').update(cambiosAviso).eq('id', oc.id);
-              if (error && /aviso_pago_programado_en/.test(error.message || '')) {
-                delete cambiosAviso.aviso_pago_programado_en;
-                error = (await supabase.from('ordenes').update(cambiosAviso).eq('id', oc.id)).error;
-              }
-              if (!error) Object.assign(oc, cambiosAviso);
+          // El 👍 de "OC pagada en su totalidad" va a este aviso.
+          var idMensaje = null, algunoOk = false;
+          for (var t = 0; t < textos.length; t++) {
+            var ultimo = t === textos.length - 1;
+            var payload = { chat_id: chatId, text: textos[t], parse_mode: 'HTML', disable_web_page_preview: true };
+            var descr = 'OC por pagar ' + (oc.codigo || oc.id) + (textos.length > 1 ? ' (pago ' + (t + 1) + ' de ' + textos.length + ')' : '');
+            var r;
+            try { r = await telegramAPI('sendMessage', payload); } catch (eEnvio) { r = { ok: false, description: String(eEnvio && eEnvio.message || eEnvio) }; }
+            if (r.ok) {
+              algunoOk = true;
+              if (r.result && r.result.message_id) idMensaje = r.result.message_id;
+              continue;
             }
-            console.log('✅ Aviso de OC por pagar enviado a ' + USUARIO_PAGOS_OC);
+            console.error('❌ No se pudo avisar a ' + USUARIO_PAGOS_OC + ' de la OC por pagar (' + descr + '):', r);
+            // Si queda en la cola, el último guarda su número de mensaje al salir.
+            if (!errorTelegramDefinitivo(r)) await encolarAvisoTelegram(USUARIO_PAGOS_OC, 'sendMessage', payload, descr,
+              ultimo ? { tabla: 'ordenes', id: oc.id, columna: 'telegram_pago_message_id' } : null);
+          }
+          if (algunoOk) {
+            // El aviso de "OC AUTORIZADA" cuenta como el aviso diario de hoy.
+            var cambiosAviso = { aviso_pago_programado_en: new Date().toISOString() };
+            if (idMensaje) cambiosAviso.telegram_pago_message_id = idMensaje;
+            var { error } = await supabase.from('ordenes').update(cambiosAviso).eq('id', oc.id);
+            if (error && /aviso_pago_programado_en/.test(error.message || '')) {
+              delete cambiosAviso.aviso_pago_programado_en;
+              error = idMensaje ? (await supabase.from('ordenes').update(cambiosAviso).eq('id', oc.id)).error : null;
+            }
+            if (!error) Object.assign(oc, cambiosAviso);
+            console.log('✅ Aviso de OC por pagar enviado a ' + USUARIO_PAGOS_OC + (textos.length > 1 ? ' (' + textos.length + ' mensajes)' : ''));
             res.enviados.push(USUARIO_PAGOS_OC);
             return res;
           }
-          console.error('❌ No se pudo avisar a ' + USUARIO_PAGOS_OC + ' de la OC por pagar:', r);
-          if (!errorTelegramDefinitivo(r)) await encolarAvisoTelegram(USUARIO_PAGOS_OC, 'sendMessage', payload, 'OC por pagar ' + (oc.codigo || oc.id), ref);
           res.fallidos.push(USUARIO_PAGOS_OC);
           return res;
         } catch (e) {
@@ -23648,6 +23667,70 @@
       // sola vez por día y OC: la OC se "toma" en la base de datos
       // (aviso_pago_programado_en). El aviso de "OC AUTORIZADA" cuenta como
       // el aviso de ese día.
+      // Avisos de una OC con dos pagos (07/12/2026; 50/50 o "DOS PAGOS
+      // 80/20"…):
+      // - mientras no se registre ningún pago (al autorizarse la OC y en el
+      //   aviso diario): UN solo mensaje de la OC con los dos pagos
+      //   solicitados, cada uno con su porcentaje, monto y fecha (vencido,
+      //   hoy o programado);
+      // - al registrar CCHF el 1er. pago deja de avisarse esa OC hasta la
+      //   fecha programada del pago restante (fecha_siguiente_pago); desde
+      //   ese día, un mensaje por el pago 2 de 2 con lo que falta y el pago
+      //   1 registrado.
+      // El servidor hace lo mismo a las 9:00 (SQL avisos_por_pago_cchf.sql).
+      // Devuelve [texto], o null si no aplica (un solo pago, o dos o más
+      // pagos ya registrados): entonces va el aviso de siempre.
+      function textoEstadoFechaPago(fecha) {
+        if (!fecha) return 'sin fecha';
+        var dias = diasDesdeFecha(fecha);
+        return fechaCortaTelegram(fecha) + (dias > 0 ? ' (vencido, hace ' + textoDias(dias) + ')' : dias === 0 ? ' (hoy)' : ' (programado, en ' + textoDias(-dias) + ')');
+      }
+      function textosAvisoPorPagoOC(oc, m, dp, urlPDF, opciones) {
+        if (!dp) return null;
+        opciones = opciones || {};
+        var esc = escaparHTMLTelegram;
+        var autorizo = opciones.autorizo;
+        var dinero = function(n) { return formatoMoneda(n, m.moneda) + ' ' + m.moneda; };
+        var pie = lineaPDFOCTelegram(urlPDF) + '👉 Subir comprobante de pago:\n' + esc(linkPagoOC(oc));
+        if (!(m.pagado > 0)) {
+          // Sin pagos: un solo mensaje con los dos pagos solicitados.
+          var monto1 = redondearMontoPago(m.total * dp.p1 / 100);
+          var monto2 = redondearMontoPago(m.total - monto1);
+          var f1 = oc.fechapago ? String(oc.fechapago).slice(0, 10) : '';
+          var f2 = oc.fechapago2 ? String(oc.fechapago2).slice(0, 10) : '';
+          var dias1 = f1 ? diasDesdeFecha(f1) : 0;
+          var titulo = autorizo ? '💰 <b>OC AUTORIZADA — PENDIENTE DE PAGO</b>'
+            : '⏰ <b>OC POR PAGAR — FECHA DE PAGO ' + (dias1 > 0 ? 'VENCIDA' : 'HOY') + '</b>';
+          return [titulo + '\n\n' +
+            lineasDatosOCTelegram(oc) +
+            (autorizo ? '💲 <b>A pagar:</b> ' + esc(opciones.totalTexto || dinero(m.total))
+              : '💲 <b>Pendiente por pagar:</b> ' + esc(dinero(m.total))) + '\n' +
+            '💳 <b>Condición:</b> ' + esc(oc.condicionpago || '—') + '\n' +
+            '1️⃣ <b>Pago 1 de 2 (' + dp.p1 + '%):</b> ' + esc(dinero(monto1) + ' — ' + textoEstadoFechaPago(f1)) + '\n' +
+            '2️⃣ <b>Pago 2 de 2 (' + dp.p2 + '%):</b> ' + esc(dinero(monto2) + ' — ' + textoEstadoFechaPago(f2)) + '\n' +
+            (autorizo ? '✅ <b>Autorizó:</b> ' + esc(autorizo) + '\n' : '') + '\n' +
+            (autorizo ? 'El pago 2 se solicita en su fecha programada, después de registrar el pago 1.\n'
+              : 'Este aviso se repite cada día hasta que se registre el pago 1. El pago 2 se solicita en su fecha programada.\n') +
+            pie];
+        }
+        if (m.pagos.length === 1 && m.pendiente > 0 && !autorizo) {
+          // 1er. pago registrado: solicitud del pago restante desde su fecha programada.
+          var p1 = m.pagos[0] || {};
+          var fecha = fechaObjetivoPagoOC(oc);
+          var dias = fecha ? diasDesdeFecha(fecha) : 0;
+          var etiqueta = 'PAGO 2 DE 2 (' + dp.p2 + '%)';
+          return ['⏰ <b>OC POR PAGAR — ' + etiqueta + ' — FECHA DE PAGO ' + (dias > 0 ? 'VENCIDA' : 'HOY') + '</b>\n\n' +
+            lineasDatosOCTelegram(oc) +
+            '💲 <b>Monto a pagar (pago 2 de 2, ' + dp.p2 + '%):</b> ' + esc(dinero(m.pendiente)) + '\n' +
+            '📊 <b>Total de la OC:</b> ' + esc(dinero(m.total)) + '\n' +
+            '✅ <b>Pago 1 de 2 registrado:</b> ' + esc(dinero(m.pagado) + (p1.fecha ? ' el ' + fechaCortaTelegram(p1.fecha) : '')) + '\n' +
+            '💳 <b>Condición:</b> ' + esc(oc.condicionpago || '—') + '\n' +
+            '📅 <b>Fecha de pago (pago 2 de 2):</b> ' + esc(fecha ? fechaCortaTelegram(fecha) + (dias > 0 ? ' (hace ' + textoDias(dias) + ')' : ' (hoy)') : '—') + '\n\n' +
+            'Este aviso se repite cada día mientras la OC siga sin pagarse.\n' +
+            pie];
+        }
+        return null;
+      }
       function inicioDeHoyISO() {
         var h = new Date();
         return new Date(h.getFullYear(), h.getMonth(), h.getDate()).toISOString();
@@ -23698,6 +23781,14 @@
             var fechaObj = fechaObjetivoPagoOC(oc);
             var diasAtraso = fechaObj ? diasDesdeFecha(fechaObj) : 0;
             var esParcial = m.pagado > 0;
+            // Dos pagos (07/12/2026): un mensaje con los dos pagos mientras no
+            // haya pagos; con el 1er. pago, el del pago 2 desde su fecha.
+            var dosPagosDia = porcentajesDosPagosOC(oc.condicionpago);
+            var textosPorPago = dosPagosDia ? textosAvisoPorPagoOC(oc, m, dosPagosDia, await urlPDFOCParaAviso(oc, false)) : null;
+            if (textosPorPago) {
+              await enviarTelegramAChat(chatId, textosPorPago[0], USUARIO_PAGOS_OC, 'OC por pagar ' + (oc.codigo || oc.id) + (esParcial ? ' (pago 2 de 2)' : ''));
+              continue;
+            }
             var texto =
               (esParcial ? '⏰ <b>PAGO PROGRAMADO — PARCIALIDAD PENDIENTE</b>\n\n' : '⏰ <b>OC POR PAGAR — FECHA DE PAGO ' + (diasAtraso > 0 ? 'VENCIDA' : 'HOY') + '</b>\n\n') +
               lineasDatosOCTelegram(oc) +
