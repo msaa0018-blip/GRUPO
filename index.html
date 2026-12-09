@@ -5914,7 +5914,7 @@
             <div class="grupo-formulario hidden" id="grupoFechaSiguientePago">
               <label style="font-weight:500;" for="comprobantePagoFechaSiguiente">Fecha del siguiente pago *</label>
               <input type="date" id="comprobantePagoFechaSiguiente" onchange="window.actualizarPendientePagoOC()" oninput="window.actualizarPendientePagoOC()" style="width:100%;box-sizing:border-box;">
-              <div style="margin-top:4px;font-size:12px;color:var(--gray-600, #475569);">Ese día CCHF recibe el aviso por Telegram para pagar lo pendiente.</div>
+              <div id="comprobantePagoFechaSigNota" style="margin-top:4px;font-size:12px;color:var(--gray-600, #475569);">Ese día CCHF recibe el aviso por Telegram para pagar lo pendiente.</div>
             </div>
             <div class="grupo-formulario">
               <label style="font-weight:500;">Adjuntar comprobante de pago (PDF) *</label>
@@ -22190,7 +22190,7 @@
       function textoMontosPagoParcialOC(oc) {
         var m = montosPagoOC(oc);
         return 'Pagado ' + formatoMoneda(m.pagado, m.moneda) + ' · Pendiente ' + formatoMoneda(m.pendiente, m.moneda) +
-          (oc && oc.fecha_siguiente_pago ? ' · Próximo pago ' + fechaCortaTelegram(oc.fecha_siguiente_pago) : '');
+          (oc && oc.fecha_siguiente_pago ? ' · Próximo pago ' + fechaCortaTelegram(fechaObjetivoPagoOC(oc)) : '');
       }
       // CXP (20/11/2026): lo pagado y el saldo pendiente de una OC, en MXN
       // (montomxn) y en su moneda (montototal), según sus pagos
@@ -22363,7 +22363,7 @@
             '<div class="pago-oc-dato"><small>Pagado</small><b>' + escapeHTML(formatoMoneda(m.pagado, m.moneda)) + '</b></div>' +
             '<div class="pago-oc-dato"><small>Pendiente por pagar</small><b>' + escapeHTML(formatoMoneda(m.pendiente, m.moneda)) + '</b></div>' +
             (historial.length ? '<div class="pago-oc-historial">Pagos registrados: ' + escapeHTML(historial.join(' | ')) + '</div>' : '') +
-            (oc.fecha_siguiente_pago && m.pendiente > 0 ? '<div class="pago-oc-historial">Próximo pago programado: ' + escapeHTML(fechaCortaTelegram(oc.fecha_siguiente_pago)) + '</div>' : '') +
+            (oc.fecha_siguiente_pago && m.pendiente > 0 ? '<div class="pago-oc-historial">Próximo pago programado: ' + escapeHTML(fechaCortaTelegram(fechaObjetivoPagoOC(oc))) + '</div>' : '') +
             (function() {
               // Datos para el pago (también al entrar por el link de CCHF,
               // donde no se ve la OC completa).
@@ -22425,8 +22425,12 @@
         else if (tipo === 'COMPLETO' && Math.abs(monto - m.pendiente) > TOLERANCIA_PAGO_OC) error = 'El pago completo debe ser igual a lo pendiente (' + formatoMoneda(m.pendiente, m.moneda) + ').';
         else if (tipo === 'EXCEDENTE' && monto <= m.pendiente + TOLERANCIA_PAGO_OC) error = 'En un pago de más el monto debe ser mayor a lo pendiente (' + formatoMoneda(m.pendiente, m.moneda) + '). Si se pagó exacto, elige "Pago completo".';
         var fechaSiguiente = (document.getElementById('comprobantePagoFechaSiguiente') || {}).value || '';
+        // Dos pagos, 1er. pago: la fecha es la del 2do. pago de la OC (08/12/2026).
+        var ocFechaFija = ocComprobantePagoEnCurso();
+        var fechaFijaVal = ocFechaFija ? fechaPago2FijaOC(ocFechaFija, (m.pagos || []).length) : '';
         if (!error && tipo === 'PARCIAL') {
-          if (!fechaSiguiente) error = 'Indica la fecha del siguiente pago.';
+          if (fechaFijaVal) fechaSiguiente = fechaFijaVal;
+          else if (!fechaSiguiente) error = 'Indica la fecha del siguiente pago.';
           else if (fechaSiguiente < fechaHoyLocalISO()) error = 'La fecha del siguiente pago no puede ser anterior a hoy.';
         }
         // Pago de más: el excedente se ve en verde y la nota es obligatoria.
@@ -22497,7 +22501,9 @@
         var inputMonto = document.getElementById('comprobantePagoMonto');
         if (inputMonto) { inputMonto.value = ''; inputMonto.readOnly = false; inputMonto.style.background = ''; }
         var inputFechaSig = document.getElementById('comprobantePagoFechaSiguiente');
-        if (inputFechaSig) { inputFechaSig.value = ''; inputFechaSig.min = fechaHoyLocalISO(); }
+        if (inputFechaSig) { inputFechaSig.value = ''; inputFechaSig.min = fechaHoyLocalISO(); inputFechaSig.readOnly = false; inputFechaSig.style.background = ''; }
+        var notaFechaSig = document.getElementById('comprobantePagoFechaSigNota');
+        if (notaFechaSig) notaFechaSig.textContent = 'Ese día CCHF recibe el aviso por Telegram para pagar lo pendiente.';
         var grupoFechaSig = document.getElementById('grupoFechaSiguientePago');
         if (grupoFechaSig) grupoFechaSig.classList.add('hidden');
         var grupoSaldoFav = document.getElementById('grupoSaldoFavorPago');
@@ -22511,9 +22517,16 @@
           if (radio5050) radio5050.checked = true;
           window.cambiarTipoPagoOC();
           if (!pagosPrevios.length && inputMonto) { inputMonto.value = redondearMontoPago(mPago.total * dosPagosOC.p1 / 100).toFixed(2); }
-          // Primer pago (50/50 o Dos pagos): el siguiente pago es la fecha del 2do. pago.
-          var fecha2 = oc.fechapago2 ? String(oc.fechapago2).slice(0, 10) : '';
-          if (!pagosPrevios.length && inputFechaSig && fecha2 >= fechaHoyLocalISO()) inputFechaSig.value = fecha2;
+          // Primer pago (50/50 o Dos pagos): el siguiente pago es siempre la
+          // fecha del 2do. pago de la OC y no se puede cambiar (08/12/2026).
+          var fecha2Fija = fechaPago2FijaOC(oc, pagosPrevios.length);
+          if (fecha2Fija && inputFechaSig) {
+            inputFechaSig.value = fecha2Fija;
+            inputFechaSig.min = '';
+            inputFechaSig.readOnly = true;
+            inputFechaSig.style.background = 'var(--gray-100, #f1f5f9)';
+            if (notaFechaSig) notaFechaSig.textContent = 'Es la fecha del 2do. pago de la OC (no se puede cambiar). Ese día CCHF recibe el aviso por Telegram para pagar lo pendiente.';
+          }
         }
         window.actualizarPendientePagoOC();
 
@@ -22690,6 +22703,8 @@
           // Parcialidad: fecha programada del siguiente pago (ese día CCHF
           // recibe el aviso por Telegram — ver revisarPagosProgramadosOC).
           var fechaSiguientePago = liquida ? null : ((document.getElementById('comprobantePagoFechaSiguiente') || {}).value || null);
+          // Dos pagos, 1er. pago: siempre la fecha del 2do. pago de la OC (08/12/2026).
+          if (!liquida && fechaPago2FijaOC(oc, mAntes.pagos.length)) fechaSiguientePago = fechaPago2FijaOC(oc, mAntes.pagos.length);
           var listaPagos = mAntes.pagos.concat([Object.assign({
             numero: numeroPago,
             tipo: liquida ? 'COMPLETO' : 'PARCIAL',
@@ -23674,7 +23689,7 @@
       //   solicitados, cada uno con su porcentaje, monto y fecha (vencido,
       //   hoy o programado);
       // - al registrar CCHF el 1er. pago deja de avisarse esa OC hasta la
-      //   fecha programada del pago restante (fecha_siguiente_pago); desde
+      //   fecha del 2do. pago de la OC (fechapago2; 08/12/2026); desde
       //   ese día, un mensaje por el pago 2 de 2 con lo que falta y el pago
       //   1 registrado.
       // El servidor hace lo mismo a las 9:00 (SQL avisos_por_pago_cchf.sql).
@@ -23746,10 +23761,20 @@
       }
       // Fecha (AAAA-MM-DD) desde la que se avisa a CCHF del pago de la OC.
       function fechaObjetivoPagoOC(oc) {
+        // Dos pagos con el 1er. pago registrado: siempre la fecha del 2do.
+        // pago de la OC, aunque se haya capturado otra (08/12/2026).
+        var numPagosObj = pagosRegistradosOC(oc).length;
+        var dosPagosObj = porcentajesDosPagosOC(oc.condicionpago);
+        if (dosPagosObj && numPagosObj === 1 && oc.fechapago2) return String(oc.fechapago2).slice(0, 10);
         if (oc.fecha_siguiente_pago) return String(oc.fecha_siguiente_pago).slice(0, 10);
-        var conPagos = pagosRegistradosOC(oc).length > 0;
-        if (conPagos && porcentajesDosPagosOC(oc.condicionpago) && oc.fechapago2) return String(oc.fechapago2).slice(0, 10);
+        if (numPagosObj > 0 && dosPagosObj && oc.fechapago2) return String(oc.fechapago2).slice(0, 10);
         return oc.fechapago ? String(oc.fechapago).slice(0, 10) : '';
+      }
+      // Dos pagos (08/12/2026): al registrar el 1er. pago, la fecha del
+      // siguiente pago es siempre la fecha del 2do. pago de la OC.
+      function fechaPago2FijaOC(oc, numPagosPrevios) {
+        if (!oc || numPagosPrevios !== 0 || !porcentajesDosPagosOC(oc.condicionpago) || !oc.fechapago2) return '';
+        return String(oc.fechapago2).slice(0, 10);
       }
       var revisandoPagosPendientesCCHF = false;
       async function revisarPagosProgramadosOC() {
