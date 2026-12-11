@@ -34592,6 +34592,7 @@
         }
       }
       window.usarOtroUsuarioLogin = function() {
+        cerrarVentanasHuellaRostro();
         modoSoloHuella(false);
         document.getElementById('error').classList.add('hidden');
         var u = document.getElementById('usuario');
@@ -34689,6 +34690,25 @@
         errorDiv.classList.remove('hidden');
         errorDiv.innerHTML = html;
       }
+      // Ventanas del navegador para la huella o el rostro (entre ellas
+      // "Estableciendo conexión con otro dispositivo" en el celular): cada
+      // solicitud lleva una señal para cancelarla. Se cierran al abrir el
+      // sistema y al elegir «Usar contraseña u otro usuario» (11/12/2026).
+      var controlVentanaHuellaRostro = null;
+      function senalVentanaHuellaRostro() {
+        cerrarVentanasHuellaRostro();
+        if (typeof AbortController !== 'function') return null;
+        controlVentanaHuellaRostro = new AbortController();
+        return controlVentanaHuellaRostro;
+      }
+      function soltarVentanaHuellaRostro(ctrl) {
+        if (ctrl && controlVentanaHuellaRostro === ctrl) controlVentanaHuellaRostro = null;
+      }
+      function cerrarVentanasHuellaRostro() {
+        var c = controlVentanaHuellaRostro;
+        controlVentanaHuellaRostro = null;
+        if (c) { try { c.abort(); } catch (e) {} }
+      }
       // El reto se pide antes del clic: en iPhone el navegador solo muestra la
       // huella o el rostro si se pide justo después de tocar el botón.
       async function prepararRetoAccesoBiometria(forzar) {
@@ -34706,7 +34726,11 @@
           throw new Error(r0 && r0.mensaje ? r0.mensaje : 'No se pudo preparar la verificación de huella o rostro.');
         }
         retoAccesoBiometria = null; // un reto sirve una sola vez
-        var cred = await navigator.credentials.get({ publicKey: { challenge: bytesDesdeB64url(reto.reto), rpId: reto.rpId, userVerification: 'required', timeout: 60000, allowCredentials: permitidas || [] } });
+        var ctrlGet = senalVentanaHuellaRostro();
+        var opcionesGet = { publicKey: { challenge: bytesDesdeB64url(reto.reto), rpId: reto.rpId, userVerification: 'required', timeout: 60000, allowCredentials: permitidas || [] } };
+        if (ctrlGet) opcionesGet.signal = ctrlGet.signal;
+        var cred;
+        try { cred = await navigator.credentials.get(opcionesGet); } finally { soltarVentanaHuellaRostro(ctrlGet); }
         if (!cred) throw new Error('No se recibió la huella o el rostro.');
         return {
           adjunto: cred.authenticatorAttachment || '',
@@ -34738,6 +34762,8 @@
           try {
             credencial = await firmarConBiometria(permitidas);
           } catch (eFirma) {
+            // Se cerró porque ya se entró al sistema o se eligió contraseña.
+            if (eFirma && eFirma.name === 'AbortError') return;
             if (automatico && eFirma && eFirma.name === 'NotAllowedError') {
               // Al abrir, el navegador no mostró la huella (cancelada o requiere
               // tocar la pantalla, como en iPhone): queda un solo botón.
@@ -34855,11 +34881,15 @@
         pintarMsgModalBiometria('');
         var cred;
         try {
-          cred = await navigator.credentials.create({ publicKey: publicKey });
+          var ctrlCrear = senalVentanaHuellaRostro();
+          var opcionesCrear = { publicKey: publicKey };
+          if (ctrlCrear) opcionesCrear.signal = ctrlCrear.signal;
+          try { cred = await navigator.credentials.create(opcionesCrear); } finally { soltarVentanaHuellaRostro(ctrlCrear); }
           if (!cred) throw new Error('No se recibió la huella o el rostro.');
         } catch (eCrear) {
           btn.disabled = false;
           btn.textContent = '🔐 Registrar';
+          if (eCrear && eCrear.name === 'AbortError') return;
           pintarMsgModalBiometria('❌ ' + escapeHTML(textoErrorWebAuthn(eCrear, 'registro')));
           return;
         }
@@ -35282,6 +35312,9 @@
         document.getElementById('mainHeader').classList.remove('hidden');
         document.getElementById('login').classList.add('hidden');
         document.getElementById('loginContainer').style.display = 'none';
+        // Ya se entró: se cierran las ventanas de huella o rostro que el
+        // navegador tenga abiertas ("Estableciendo conexión con otro dispositivo").
+        cerrarVentanasHuellaRostro();
         // Reenvío automático de avisos pendientes y recordatorios de
         // factura/complemento (ver iniciarProcesosAvisosTelegram).
         iniciarProcesosAvisosTelegram();
