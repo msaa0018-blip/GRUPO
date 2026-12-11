@@ -34301,9 +34301,7 @@
         registroBiometriaEstado = estado;
         var texto = document.getElementById('modalBiometriaTexto');
         if (texto) {
-          texto.textContent = origen === 'sesion'
-            ? 'Protege tu acceso: registra tu huella o rostro en este dispositivo. Cuando el Administrador lo apruebe, entrarás solo con tu huella o rostro (tu contraseña ya no te dejará entrar).'
-            : 'Registra tu huella o rostro en este dispositivo. El Administrador debe aprobarlo; después entrarás con tu huella o rostro, sin contraseña.';
+          texto.textContent = 'Registra tu huella o rostro en este dispositivo. El Administrador debe aprobarlo; después entrarás con tu huella o rostro, sin contraseña.';
         }
         document.getElementById('modalBiometriaUsuario').value = usuario;
         document.getElementById('modalBiometriaDispositivo').value = nombreDispositivoBiometria();
@@ -34419,21 +34417,6 @@
           return '';
         }
       }
-      // Después de entrar con contraseña: si no tiene huella o rostro en
-      // este sitio (pendiente o aprobado), se le propone registrarlo.
-      async function sugerirRegistroBiometria(usuario, password) {
-        if (!biometriaDisponible() || !usuario || !password) return;
-        try {
-          var r = await supabase.rpc('bio_listar_dispositivos');
-          if (r.error || !Array.isArray(r.data)) return; // SQL sin ejecutar
-          var host = window.location.hostname;
-          var tiene = r.data.some(function(d) {
-            return String(d.usuario || '').toUpperCase() === String(usuario).toUpperCase() && d.rp_id === host && (d.estado === 'PENDIENTE' || d.estado === 'APROBADO');
-          });
-          if (!tiene) abrirRegistroBiometria(usuario, password, 'sesion');
-        } catch (e) {}
-      }
-
       // ----- Panel del Administrador (Colaboradores) -----
       function fechaHoraBio(f) {
         if (!f) return '—';
@@ -34799,9 +34782,8 @@
         // Reenvío automático de avisos pendientes y recordatorios de
         // factura/complemento (ver iniciarProcesosAvisosTelegram).
         iniciarProcesosAvisosTelegram();
-        // Entró con contraseña: se le propone registrar su huella o rostro
-        // en este dispositivo (no en sesiones por link de Telegram o QR).
-        if (!usuarioPorBiometria && !sesionPorEnlace) sugerirRegistroBiometria(user, pass);
+        // El registro de huella o rostro solo se abre con el botón
+        // «Registrar huella o rostro en este dispositivo» de la pantalla de acceso.
 
         try {
 
