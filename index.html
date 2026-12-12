@@ -35115,8 +35115,16 @@
         await window.cargarDispositivosBiometria();
       }
 
-      // Al abrir el sistema en un dispositivo con huella o rostro registrado:
-      // solo se pide la huella y entra (también con links de Telegram o QR).
+      // ¿Se abrió el sistema desde un link de aviso de Telegram (?oc=,
+      // ?pago=, ?spm=, ?complemento=) o desde el QR de un vale (?vale=)?
+      function aperturaPorEnlaceNotificacion() {
+        try {
+          var p = new URLSearchParams(window.location.search);
+          return ['oc', 'pago', 'spm', 'complemento', 'vale'].some(function(k) { return !!p.get(k); });
+        } catch (e) { return false; }
+      }
+      // Al abrir desde un link de aviso o el QR de un vale, en un dispositivo
+      // con huella o rostro registrado: solo se pide la huella y entra.
       // Recién cerrada la sesión no se pide sola: queda el botón.
       async function entrarConHuellaAlAbrir() {
         var salida = false;
@@ -35136,9 +35144,13 @@
         zona.classList.toggle('hidden', !biometriaDisponible());
         if (!biometriaDisponible()) return;
         revisarPlataformaBiometrica();
-        if (leerDispositivoBiometria()) {
+        // Solo al abrir desde un link de aviso (Telegram) o el QR de un vale
+        // se pide sola la huella o el rostro; al abrir la página normal se
+        // muestra la pantalla de acceso completa (12/12/2026).
+        if (leerDispositivoBiometria() && aperturaPorEnlaceNotificacion()) {
           entrarConHuellaAlAbrir();
         } else {
+          try { sessionStorage.removeItem(CLAVE_BIO_SALIDA); } catch (e) {}
           prepararRetoAccesoBiometria(true);
         }
         setInterval(function() { if (loginVisible() && !loginBiometriaEnCurso) prepararRetoAccesoBiometria(false); }, 60000);
