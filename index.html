@@ -6457,7 +6457,7 @@
             </div>
           </div>
           <div class="modal-body">
-            <p class="text-muted" style="margin-bottom:12px;">Revisa la(s) factura(s) registradas y el complemento de pago (subido por Finanzas) antes de confirmar. Al confirmar, la OC pasa a CONCLUIDA.</p>
+            <p class="text-muted" style="margin-bottom:12px;">Revisa la(s) factura(s) registradas antes de confirmar: la OC se comprueba solo con facturas. Al confirmar, la OC pasa a CONCLUIDA.</p>
             <div id="concluirOCVerTodo" class="concluir-oc-ver-todo"></div>
             <div id="concluirOCListaFacturas"></div>
             <div id="concluirOCResumen" style="margin:14px 0; padding:12px; background:var(--gray-50); border-radius:8px; font-weight:600;"></div>
@@ -18248,7 +18248,7 @@
         var lista = document.getElementById('facturaSeleccionLista');
         if (lista) {
           lista.innerHTML = facturas.map(function(f, i) {
-            var etiquetaTipo = f.tipo === 'PPD' ? ('PPD' + (f.estado === 'PENDIENTE_PPD' ? ' — PENDIENTE PPD' : '')) : 'PUE';
+            var etiquetaTipo = f.tipo === 'PPD' ? ('PPD' + (f.estado === 'PENDIENTE_PPD' && COMPLEMENTOS_PAGO_OC === true ? ' — PENDIENTE PPD' : '')) : 'PUE';
             return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--gray-200);">' +
               '<div><strong>Factura ' + (i + 1) + '</strong><br><span style="font-size:12px;color:var(--gray-600);">' + escapeHTML(f.uuid || '') + ' — ' + formatoMoneda(f.monto || 0, 'MXN') + ' — ' + etiquetaTipo + '</span></div>' +
               '<button class="btn-imprimir" onclick="window.abrirFacturaVer(\'' + escapeHTML(f.factura_url || '') + '\')">👁️ Ver</button>' +
@@ -24573,8 +24573,10 @@
             var seccionesContabilidad = grupo.todas
               ? '🏁 <b>OC listas para confirmar (pagadas y con facturas por el total):</b>\n' +
                 (grupo.listas.length ? renglonesReporteTelegram(grupo.listas, formatoListaConfirmar) + '\n👉 Confírmalas en 📬 Bandeja de OC (🏁 Concluir).' : '• Ninguna') + '\n\n' +
-                '💰 <b>Con facturas por el total, en espera del complemento de pago (PPD):</b>\n' +
-                (grupo.complemento.length ? renglonesReporteTelegram(grupo.complemento, formatoListaConfirmar) : '• Ninguna') + '\n\n'
+                (COMPLEMENTOS_PAGO_OC === true
+                  ? '💰 <b>Con facturas por el total, en espera del complemento de pago (PPD):</b>\n' +
+                    (grupo.complemento.length ? renglonesReporteTelegram(grupo.complemento, formatoListaConfirmar) : '• Ninguna') + '\n\n'
+                  : '')
               : '';
             var texto = tipo === '25'
               ? '🧾 <b>PAGOS PENDIENTES DE FACTURAR</b>\n📅 Corte del ' + esc(fechaHoyTxt) + '\n\n' +
@@ -24685,7 +24687,7 @@
             '🏢 <b>Proveedor:</b> ' + esc(oc.proveedor || '—') + '\n' +
             '💲 <b>Total:</b> ' + esc(formatoMoneda(esperado.monto, esperado.moneda) + ' ' + esperado.moneda) + '\n' +
             '🧾 <b>Facturado:</b> ' + esc(formatoMoneda(suma, esperado.moneda) + ' en ' + facturas.length + (facturas.length === 1 ? ' factura' : ' facturas')) + '\n' +
-            '💰 <b>Complemento de pago:</b> ' + (facturas.some(facturaRequiereComplemento) || oc.complemento_pago_url ? esc(textoComplementadoOC(oc, facturas)) : 'no requerido (PUE)') + '\n' +
+            (COMPLEMENTOS_PAGO_OC === true ? '💰 <b>Complemento de pago:</b> ' + (facturas.some(facturaRequiereComplemento) || oc.complemento_pago_url ? esc(textoComplementadoOC(oc, facturas)) : 'no requerido (PUE)') + '\n' : '') +
             '👤 <b>Responsable:</b> ' + esc(oc.responsable || '—') + '\n\n' +
             'Está pagada por completo y sus facturas suman el total.\n👉 Confírmala en 📬 Bandeja de OC (🏁 Concluir):\n' + esc(URL_APP_TELEGRAM);
           return await enviarAvisoSPMUsuarios(await destinatariosContabilidadOC(), texto, 'OC lista para confirmar ' + (oc.codigo || oc.id));
@@ -24764,7 +24766,19 @@
       // requieren. La OC marca "complemento_requerido = false" cuando sus
       // facturas ya cubren el total y ninguna PPD queda sin complemento;
       // en ese caso Contabilidad puede concluirla sin complemento.
+      // ===== SIN COMPLEMENTOS DE PAGO EN LAS OC (15/12/2026) =====
+      // Petición del usuario: "quita los complementos de pago de las OC,
+      // solo se comprobarán con facturas". Con COMPLEMENTOS_PAGO_OC en false
+      // ninguna factura (tampoco PPD) pide complemento: la OC pagada queda
+      // lista para que Contabilidad la concluya en cuanto sus facturas
+      // suman el total. Ya no hay botón "💰 Complemento Pago", estado
+      // PEND. COMPLEMENTO, recordatorios ni justificación para concluir sin
+      // complemento. Los complementos que ya se habían subido se pueden
+      // seguir viendo (y el Administrador los puede eliminar). Los
+      // complementos de CXC (OF) no cambian.
+      var COMPLEMENTOS_PAGO_OC = false;
       function facturaRequiereComplemento(f) {
+        if (COMPLEMENTOS_PAGO_OC !== true) return false;
         return !!f && String(f.tipo || '').toUpperCase() === 'PPD';
       }
       // ===== MONTO DE LOS COMPLEMENTOS DE PAGO (01/12/2026) =====
@@ -24810,6 +24824,7 @@
       }
       function ocComplementoListo(o, facturas) {
         if (!o) return false;
+        if (COMPLEMENTOS_PAGO_OC !== true) return true;   // solo facturas (15/12/2026)
         var fs = facturas || facturasCacheOC(o);
         if (fs && fs.length) {
           if (!fs.some(facturaRequiereComplemento)) return true;   // solo PUE: no llevan complemento
@@ -25048,7 +25063,7 @@
         var btn = document.getElementById('btnAccionFactura');
         var esPPD = tipoSelect && tipoSelect.value === 'PPD';
         if (notaContainer) notaContainer.classList.toggle('hidden', !esPPD);
-        if (btn) btn.textContent = esPPD ? '📌 Marcar PENDIENTE PPD' : '✔️ Comprobar Factura';
+        if (btn) btn.textContent = (esPPD && COMPLEMENTOS_PAGO_OC === true) ? '📌 Marcar PENDIENTE PPD' : '✔️ Comprobar Factura';
         window.actualizarDiferenciaFacturaOC();
       };
 
@@ -25062,7 +25077,7 @@
         }
         var html = '<div style="background:var(--gray-50);border-radius:8px;padding:10px;margin-bottom:10px;"><strong>Facturas comprobadas (' + facturas.length + '/' + MAX_FACTURAS_POR_OC + '):</strong><ul style="margin:6px 0 0 18px;padding:0;">';
         facturas.forEach(function(f) {
-          html += '<li>' + escapeHTML(f.uuid || '') + ' — ' + formatoMoneda(f.monto || 0, montoEsperadoFacturaOC(ocConclusionPendiente.oc).moneda) + ' — ' + f.tipo + (f.tipo === 'PPD' ? ' (' + (f.estado === 'PENDIENTE_PPD' ? 'PENDIENTE PPD' : f.estado) + ')' : '') +
+          html += '<li>' + escapeHTML(f.uuid || '') + ' — ' + formatoMoneda(f.monto || 0, montoEsperadoFacturaOC(ocConclusionPendiente.oc).moneda) + ' — ' + f.tipo + (f.tipo === 'PPD' && COMPLEMENTOS_PAGO_OC === true ? ' (' + (f.estado === 'PENDIENTE_PPD' ? 'PENDIENTE PPD' : f.estado) + ')' : '') +
             htmlDiferenciaFacturaItem(f, montoEsperadoFacturaOC(ocConclusionPendiente.oc).moneda) + '</li>';
         });
         html += '</ul></div>';
@@ -25340,7 +25355,7 @@
             uuid: uuid,
             monto: monto,
             tipo: tipo,
-            estado: tipo === 'PPD' ? 'PENDIENTE_PPD' : 'REGISTRADA',
+            estado: (tipo === 'PPD' && COMPLEMENTOS_PAGO_OC === true) ? 'PENDIENTE_PPD' : 'REGISTRADA',
             nota: tipo === 'PPD' ? nota : '',
             factura_url: urlFactura,
             usuario: actual ? actual.u : '',
@@ -25436,7 +25451,9 @@
           }
 
           if (montoCompleto) {
-            mostrarFacturaComprobada(ocComplementoListo(oc, ocConclusionPendiente.facturas)
+            mostrarFacturaComprobada(COMPLEMENTOS_PAGO_OC !== true
+              ? 'Las facturas cubren el total de la OC. Contabilidad ya puede concluirla ("🏁 Concluir").'
+              : ocComplementoListo(oc, ocConclusionPendiente.facturas)
               ? 'Factura PUE: no requiere complemento de pago. Contabilidad ya puede concluir la OC ("🏁 Concluir").'
               : 'Sube también el complemento de pago de la(s) factura(s) PPD ("💰 Complemento Pago" en la Bandeja de OC) para que Contabilidad pueda concluirla.');
             // Lista para confirmar: aviso a Contabilidad (30/11/2026).
@@ -25499,6 +25516,7 @@
 
       var facturasComplementoEnCurso = [];
       window.abrirComplementoPagoOC = async function(index, facturaId) {
+        if (COMPLEMENTOS_PAGO_OC !== true) return alert('ℹ️ Las OC ya no llevan complemento de pago: se comprueban solo con facturas.');
         var oc = ordenes[index];
         if (!oc) return;
         // El complemento de pago de la OC lo sube SOLO el responsable de la OC.
@@ -25596,6 +25614,7 @@
           if (index === -1) return continuarConEnlaceUsado('⚠️ No se encontró la OC del link. Puede que ya no exista.');
           var oc = ordenes[index];
           if (oc.estado === 'CONCLUIDA') return continuarConEnlaceUsado('✅ Esta OC ya fue concluida. El link ya ha sido atendido.');
+          if (COMPLEMENTOS_PAGO_OC !== true) return continuarConEnlaceUsado('ℹ️ Las OC ya no llevan complemento de pago: se comprueban solo con facturas.');
           if (enlace.facturaId) {
             var facturas = await facturasDeOC(oc.id);
             var factura = facturas.find(function(f) { return f.id === enlace.facturaId; });
@@ -25878,7 +25897,7 @@
             lista.innerHTML = '<p class="text-muted">No hay facturas registradas.</p>';
           } else {
             lista.innerHTML = ocConclusionPendiente.facturas.map(function(f, i) {
-              var etiquetaTipo = f.tipo === 'PPD' ? ('PPD' + (f.estado === 'PENDIENTE_PPD' ? ' — PENDIENTE PPD' : '')) : 'PUE';
+              var etiquetaTipo = f.tipo === 'PPD' ? ('PPD' + (f.estado === 'PENDIENTE_PPD' && COMPLEMENTOS_PAGO_OC === true ? ' — PENDIENTE PPD' : '')) : 'PUE';
               var botonVer = f.factura_url
                 ? '<button class="btn-imprimir" onclick="window.abrirFacturaVer(\'' + escapeHTML(f.factura_url) + '\', \'Factura ' + (i + 1) + '\')">👁️ Ver PDF</button>'
                 : '<span class="text-muted" style="font-size:12px;">Sin PDF</span>';
@@ -25904,6 +25923,7 @@
             (function() {
               var docsC = documentosComplementosOC(oc, ocConclusionPendiente.facturas).length;
               var verC = docsC ? ' &nbsp;<button type="button" class="btn-imprimir" onclick="window.verComplementosOC(' + oc.id + ')">👁️ Ver' + (docsC > 1 ? ' (' + docsC + ')' : '') + '</button>' : '';
+              if (COMPLEMENTOS_PAGO_OC !== true) return docsC ? ' &nbsp;|&nbsp; Complementos subidos antes:' + verC : '';
               if (ocConclusionPendiente.facturas.length && !ocConclusionPendiente.facturas.some(facturaRequiereComplemento)) return ' &nbsp;|&nbsp; Complemento de pago: no requerido (facturas PUE)';
               var eC = estadoComplementosOC(oc, ocConclusionPendiente.facturas);
               return ' &nbsp;|&nbsp; Complementos: ' + (eC.cubre ? '✅ ' : '⚠️ ') + escapeHTML(formatoMoneda(eC.complementado, eC.moneda) + ' de ' + formatoMoneda(eC.requerido, eC.moneda)) + verC;
@@ -35292,7 +35312,9 @@
           // Mismo candado para el link de complemento de pago: exclusivo
           // de los usuarios de USUARIOS_COMPLEMENTO_PAGO (DMHS).
           var enlaceComplementoCheck = detectarEnlaceComplemento();
-          if (enlaceComplementoCheck && USUARIOS_COMPLEMENTO_PAGO.indexOf(String(actual.usuario || '').trim().toUpperCase()) === -1) {
+          // Sin complementos de pago en las OC (15/12/2026): el link ya no
+          // es exclusivo; quien entre ve el aviso y sigue en el menú.
+          if (enlaceComplementoCheck && COMPLEMENTOS_PAGO_OC === true && USUARIOS_COMPLEMENTO_PAGO.indexOf(String(actual.usuario || '').trim().toUpperCase()) === -1) {
             actual = null;
             btnLogin.disabled = false;
             btnLogin.textContent = 'Ingresar';
