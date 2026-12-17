@@ -20599,6 +20599,35 @@
       // ============================================================
       // RENDERIZAR GRÁFICAS
       // ============================================================
+      // ===== Dispersión de Recursos: selección de la leyenda (17/12/2026) =====
+      // Petición del usuario: al actualizarse los indicadores se debe
+      // conservar la selección de Distribución por Proyecto o por Empresa
+      // (antes la gráfica se volvía a crear con las dos a la vista).
+      // Se guarda qué serie está oculta, por usuario, en este dispositivo.
+      var seleccionRadarDispersionCache = null;
+      function claveSeleccionRadarDispersion() {
+        return 'extinet_radar_dispersion_' + String((actual && actual.usuario) || '').trim().toUpperCase();
+      }
+      function seleccionRadarDispersion() {
+        if (seleccionRadarDispersionCache && seleccionRadarDispersionCache.clave === claveSeleccionRadarDispersion()) return seleccionRadarDispersionCache.ocultas;
+        var ocultas = {};
+        try {
+          var guardado = JSON.parse(localStorage.getItem(claveSeleccionRadarDispersion()) || '{}');
+          if (guardado && typeof guardado === 'object') ocultas = guardado;
+        } catch (e) { ocultas = {}; }
+        seleccionRadarDispersionCache = { clave: claveSeleccionRadarDispersion(), ocultas: ocultas };
+        return ocultas;
+      }
+      function guardarSeleccionRadarDispersion(chart) {
+        if (!chart || !chart.data || !chart.data.datasets) return;
+        var ocultas = {};
+        chart.data.datasets.forEach(function(ds, i) {
+          if (!chart.isDatasetVisible(i)) ocultas[ds.label] = true;
+        });
+        seleccionRadarDispersionCache = { clave: claveSeleccionRadarDispersion(), ocultas: ocultas };
+        try { localStorage.setItem(claveSeleccionRadarDispersion(), JSON.stringify(ocultas)); } catch (e) {}
+      }
+
       function renderGraficas() {
         var d = indicadoresData;
 
@@ -20912,14 +20941,18 @@
         }
 
         // 9. Radar Ejecutivo - Distribución del efectivo (Top 10 proyectos con mayor consumo)
+        // La selección de la leyenda (Distribución por Proyecto / por
+        // Empresa) se conserva al actualizar los indicadores (17/12/2026).
         var ctxRadar = document.getElementById('chartRadarEjecutivo');
         if (ctxRadar) {
+          var selRadar = seleccionRadarDispersion();
           chartsInstances.radarEjecutivo = new Chart(ctxRadar, {
             type: 'radar',
             data: {
               labels: d.radarLabels,
               datasets: [{
                 label: 'Distribución por Proyecto',
+                hidden: selRadar['Distribución por Proyecto'] === true,
                 data: d.radarGastoProyecto,
                 backgroundColor: 'rgba(33, 150, 243, 0.25)',
                 borderColor: '#2196F3',
@@ -20929,6 +20962,7 @@
                 pointRadius: 3
               }, {
                 label: 'Distribución por Empresa',
+                hidden: selRadar['Distribución por Empresa'] === true,
                 data: d.radarGastoEmpresa,
                 backgroundColor: 'rgba(229, 57, 53, 0.2)',
                 borderColor: '#E53935',
@@ -20943,7 +20977,14 @@
               maintainAspectRatio: false,
               animation: { duration: 800, easing: 'easeOutQuart' },
               plugins: {
-                legend: { display: true, position: 'bottom', labels: { boxWidth: 12, fontSize: 11 } },
+                legend: {
+                  display: true, position: 'bottom', labels: { boxWidth: 12, fontSize: 11 },
+                  onClick: function(e, item, legend) {
+                    var porDefecto = Chart.defaults.plugins.legend.onClick;
+                    if (typeof porDefecto === 'function') porDefecto.call(this, e, item, legend);
+                    guardarSeleccionRadarDispersion(legend.chart);
+                  }
+                },
                 tooltip: {
                   callbacks: {
                     label: function(ctx) {
