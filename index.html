@@ -12,6 +12,50 @@
     if (m && (t.length === 10 || /T00:00:00(\.0+)?(Z|\+00:?00)?$/.test(t))) return new Date(+m[1], +m[2] - 1, +m[3]);
     return new Date(t);
   }
+  // ===== HORA DEL CENTRO (GUANAJUATO) PARA "HOY" Y LAS HORAS DEL SISTEMA (17/12/2026) =====
+  // El día cambia a medianoche de la hora del centro, no a las 18:00
+  // (UTC) ni según la zona horaria del celular o la PC. Las fechas de
+  // solo día (fecha de pago, de entrega, de emisión...) se guardan y se
+  // muestran tal cual se capturaron (fechaSoloDia).
+  var ZONA_HORARIA_SISTEMA = 'America/Mexico_City';
+  function partesFechaMX(d) {
+    d = d instanceof Date ? d : (d ? new Date(d) : new Date());
+    try {
+      var p = {};
+      new Intl.DateTimeFormat('en-CA', { timeZone: ZONA_HORARIA_SISTEMA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+        .formatToParts(d).forEach(function(x) { p[x.type] = x.value; });
+      return { anio: +p.year, mes: +p.month, dia: +p.day, hora: (+p.hour) % 24, minuto: +p.minute, segundo: +p.second };
+    } catch (e) {
+      return { anio: d.getFullYear(), mes: d.getMonth() + 1, dia: d.getDate(), hora: d.getHours(), minuto: d.getMinutes(), segundo: d.getSeconds() };
+    }
+  }
+  // Fecha y hora actuales del centro como Date "local" (para getDate,
+  // getMonth, getHours...). No usar para guardar instantes (toISOString).
+  function ahoraMX() { var p = partesFechaMX(new Date()); return new Date(p.anio, p.mes - 1, p.dia, p.hora, p.minuto, p.segundo); }
+  // Un instante guardado (timestamptz) expresado con la hora del centro,
+  // para imprimirlo en documentos y avisos igual en cualquier dispositivo.
+  function aHoraMX(valor) {
+    var d = valor instanceof Date ? valor : new Date(valor);
+    if (isNaN(d.getTime())) return d;
+    var p = partesFechaMX(d);
+    return new Date(p.anio, p.mes - 1, p.dia, p.hora, p.minuto, p.segundo);
+  }
+  // Hoy (hora del centro) a medianoche, comparable con fechaSoloDia().
+  function hoyMX() { var p = partesFechaMX(new Date()); return new Date(p.anio, p.mes - 1, p.dia); }
+  function horaMX() { return partesFechaMX(new Date()).hora; }
+  // AAAA-MM-DD de un Date local (de fechaSoloDia, hoyMX o ahoraMX).
+  function fechaISOLocal(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function fechaHoyMX() { return fechaISOLocal(hoyMX()); }
+  function sumarDiasISO(iso, dias) { var f = fechaSoloDia(iso); f.setDate(f.getDate() + dias); return fechaISOLocal(f); }
+  // Instante (ISO UTC) de la medianoche de hoy en la hora del centro.
+  function inicioDiaMXISO() {
+    var ahora = new Date();
+    var p = partesFechaMX(ahora);
+    var desfase = Date.UTC(p.anio, p.mes - 1, p.dia, p.hora, p.minuto, p.segundo) - Math.floor(ahora.getTime() / 1000) * 1000;
+    return new Date(Date.UTC(p.anio, p.mes - 1, p.dia, 0, 0, 0) - desfase).toISOString();
+  }
 </script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5, user-scalable=yes">
@@ -7106,6 +7150,10 @@
               <option value="9">Membrete Dálmata</option>
               <option value="10">Membrete Formal</option>
               <option value="11">SUMINISERVICES MEMBRETE</option>
+              <option value="12">Membrete Inmobienes</option>
+              <option value="13">Membrete ISCI</option>
+              <option value="14">Membrete Extingue Servicios</option>
+              <option value="15">Membrete Extingue Taller</option>
             </select>
           </div>
         </div>
@@ -7893,6 +7941,10 @@
               <option value="9">Membrete Dálmata</option>
               <option value="10">Membrete Formal</option>
               <option value="11">SUMINISERVICES MEMBRETE</option>
+              <option value="12">Membrete Inmobienes</option>
+              <option value="13">Membrete ISCI</option>
+              <option value="14">Membrete Extingue Servicios</option>
+              <option value="15">Membrete Extingue Taller</option>
             </select>
           </div>
           <p style="margin:4px 0 0;font-size:12px;color:var(--gray-600);">
@@ -9278,8 +9330,32 @@
         '11': {
           superior: { url: 'https://raw.githubusercontent.com/msaa0018-blip/GRUPO/main/MEMBRETE%20SUMINISERVICES.png', tipo: 'PNG' },
           inferior: null
+        },
+        // Membretes por empresa / departamento (18/12/2026): encabezado
+        // superior, sin franja inferior ni logo encima (como el Dálmata).
+        '12': {   // INMOBIENES DEL CENTRO (ICE)
+          superior: { url: 'https://raw.githubusercontent.com/msaa0018-blip/GRUPO/main/EncabezadoICE.png', tipo: 'PNG' },
+          inferior: null
+        },
+        '13': {   // INGENIERÍA EN SISTEMAS CONTRA INCENDIO (ISCI)
+          superior: { url: 'https://raw.githubusercontent.com/msaa0018-blip/GRUPO/main/EncabezadoISCI.png', tipo: 'PNG' },
+          inferior: null
+        },
+        '14': {   // GRUPO INDUSTRIAL EXTINGUE — SERVICIOS (SERV)
+          superior: { url: 'https://raw.githubusercontent.com/msaa0018-blip/GRUPO/main/EncabezadoISERV.png', tipo: 'PNG' },
+          inferior: null
+        },
+        '15': {   // GRUPO INDUSTRIAL EXTINGUE — TALLER (TLLR)
+          superior: { url: 'https://raw.githubusercontent.com/msaa0018-blip/GRUPO/main/EncabezadoITALLER.png', tipo: 'PNG' },
+          inferior: null
         }
       };
+      // Formatos que son solo la imagen del membrete (sin logo de la
+      // empresa encima).
+      var FORMATOS_MEMBRETE_SIN_LOGO = ['7', '8', '9', '10', '11', '12', '13', '14', '15'];
+      function formatoMembreteSinLogo(formato) {
+        return FORMATOS_MEMBRETE_SIN_LOGO.indexOf(String(formato)) !== -1;
+      }
 
       // Membrete de la OC con dos imágenes fijas según el formato
       // elegido: franja superior (1/8 de la altura de la página) y
@@ -11687,7 +11763,7 @@
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(9);
           doc.setTextColor(100, 100, 100);
-          doc.text('Generado: ' + new Date().toLocaleString(), margin, margin + 28);
+          doc.text('Generado: ' + ahoraMX().toLocaleString(), margin, margin + 28);
 
           var headers = ['Nombre', 'Sucursal', 'RFC', 'Contacto', 'Teléfono', 'Email', 'Dirección', 'CP', 'Banco MXN', 'Cuenta MXN', 'CLABE MXN', 'Condiciones'];
           var rows = proveedoresCatalogoCache.map(function(p) {
@@ -15163,7 +15239,7 @@
       }
 
       function textoFechaEdicionVale(iso) {
-        var f = new Date(iso);
+        var f = aHoraMX(iso);
         if (isNaN(f.getTime())) return '';
         return f.toLocaleDateString('es-MX') + ' ' + f.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
       }
@@ -15511,7 +15587,7 @@
       }
       // Periodos que se pueden elegir: del más antiguo con datos al actual.
       function periodosDisponiblesVale(tipo) {
-        var hoy = new Date();
+        var hoy = ahoraMX();
         var mesHoy = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
         var meses = [mesHoy];
         ((dashboardVSCDatos && dashboardVSCDatos.vales) || []).forEach(function(v) { var c = clavesPeriodoVale(fechaMesVale(v)); if (c) meses.push(c.mes); });
@@ -15537,7 +15613,8 @@
           sel.innerHTML = '<option value="todo">Todo el historial</option>';
           sel.disabled = true;
         } else {
-          var hoy = clavesPeriodoVale(new Date().getFullYear() + '-' + String(new Date().getMonth() + 1).padStart(2, '0') + '-01');
+          var ahoraVale = ahoraMX();   // hora del centro (18/12/2026)
+          var hoy = clavesPeriodoVale(ahoraVale.getFullYear() + '-' + String(ahoraVale.getMonth() + 1).padStart(2, '0') + '-01');
           sel.innerHTML = periodosDisponiblesVale(tipo).map(function(c) {
             return '<option value="' + c + '"' + (c === hoy[tipo] ? ' selected' : '') + '>' + escapeHTML(etiquetaPeriodoVale(tipo, c)) + '</option>';
           }).join('');
@@ -16145,7 +16222,7 @@
           doc.setFontSize(9);
           doc.setTextColor(100, 100, 100);
           var filtroTxtColab = textoFiltroColaboradores();
-          doc.text('Generado: ' + new Date().toLocaleString() + '   ·   ' + colaboradoresFiltrados().length + ' colaborador(es)' + (filtroTxtColab ? '   ·   ' + filtroTxtColab : ''), margin, margin + 28);
+          doc.text('Generado: ' + ahoraMX().toLocaleString() + '   ·   ' + colaboradoresFiltrados().length + ' colaborador(es)' + (filtroTxtColab ? '   ·   ' + filtroTxtColab : ''), margin, margin + 28);
 
           // Ambas versiones llevan el Nombre completo como primera columna.
           // Con salarios: incluye Salario semanal y TDD BBVA. Sin salarios:
@@ -16238,7 +16315,7 @@
           var textoFiltro = [];
           if (selEmpImp && selEmpImp.value) textoFiltro.push('Empresa: ' + selEmpImp.options[selEmpImp.selectedIndex].text.replace(/^🏢\s*/, ''));
           if (selDepImp && selDepImp.value) textoFiltro.push('Departamento: ' + selDepImp.options[selDepImp.selectedIndex].text.replace(/^🏷️\s*/, ''));
-          doc.text('Generado: ' + new Date().toLocaleString() + '   ·   ' + vehiculosFiltrados().length + ' vehículo(s)' + (textoFiltro.length ? '   ·   ' + textoFiltro.join('  |  ') : ''), margin, margin + 28);
+          doc.text('Generado: ' + ahoraMX().toLocaleString() + '   ·   ' + vehiculosFiltrados().length + ' vehículo(s)' + (textoFiltro.length ? '   ·   ' + textoFiltro.join('  |  ') : ''), margin, margin + 28);
 
           var headers = ['#', 'Nombre', 'Placas', 'Combustible', 'Empresa', 'Departamento'];
           var listaImprimir = vehiculosFiltrados();
@@ -16304,7 +16381,7 @@
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(9);
           doc.setTextColor(100, 100, 100);
-          doc.text('Generado: ' + new Date().toLocaleString() + '   ·   ' + clientesCache.length + ' cliente(s)', margin, margin + 28);
+          doc.text('Generado: ' + ahoraMX().toLocaleString() + '   ·   ' + clientesCache.length + ' cliente(s)', margin, margin + 28);
 
           var headers = ['#', 'Nombre', 'RFC', 'Dirección Fiscal', 'Centro de Negocio / Sucursal'];
           var rows = clientesCache.map(function(c, i) {
@@ -17417,7 +17494,7 @@
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(7);
           doc.setTextColor(80, 80, 80);
-          doc.text(new Date().toLocaleDateString() + '  ' + new Date().toLocaleTimeString(), margin, pieY);
+          doc.text(ahoraMX().toLocaleDateString() + '  ' + ahoraMX().toLocaleTimeString(), margin, pieY);
           doc.text(datos.referencia || '', pageWidth / 2, pieY, { align: 'center' });
           doc.text('Pág. ' + p + ' de ' + totalPaginas, pageWidth - margin, pieY, { align: 'right' });
         }
@@ -19631,7 +19708,7 @@
         var selMes = document.getElementById('indPeriodoMes');
         var selAnio = document.getElementById('indPeriodoAnio');
         if (!selMes || !selAnio) return;
-        var hoy = new Date();
+        var hoy = ahoraMX();
         if (!selMes.options.length) {
           selMes.innerHTML = MESES_IND.map(function(m, i) { return '<option value="' + i + '">' + m + '</option>'; }).join('');
           selMes.value = String(hoy.getMonth());
@@ -19653,7 +19730,7 @@
         if (hasta && !hasta.value) hasta.value = aISOFechaInd(hoy);
       }
       function rangoPeriodoIndicadores() {
-        var hoy = new Date();
+        var hoy = ahoraMX();
         var modo = (document.getElementById('indPeriodoModo') || {}).value || 'tiempo_real';
         var mes = parseInt((document.getElementById('indPeriodoMes') || {}).value, 10);
         var anio = parseInt((document.getElementById('indPeriodoAnio') || {}).value, 10);
@@ -19768,7 +19845,7 @@
           // Actualizar fecha de actualización
           var fechaEl = document.getElementById('indicadoresFecha');
           if (fechaEl) {
-            fechaEl.textContent = 'Actualizado: ' + new Date().toLocaleString();
+            fechaEl.textContent = 'Actualizado: ' + ahoraMX().toLocaleString();
           }
 
           // Procesar y mostrar indicadores
@@ -19778,7 +19855,7 @@
           console.error('❌ Error cargando indicadores:', e);
           var fechaEl = document.getElementById('indicadoresFecha');
           if (fechaEl) {
-            fechaEl.textContent = 'Error al actualizar: ' + new Date().toLocaleString();
+            fechaEl.textContent = 'Error al actualizar: ' + ahoraMX().toLocaleString();
           }
         }
       }
@@ -19849,7 +19926,7 @@
               }, 0);
           }
 
-          var hoy = new Date();
+          var hoy = ahoraMX();
           var mesActual = hoy.getMonth();
           var anioActual = hoy.getFullYear();
 
@@ -19932,17 +20009,22 @@
             totalGastado += gastado;
           });
           var porcentajePresupuesto = totalPresupuesto > 0 ? (totalGastado / totalPresupuesto) * 100 : 0;
+          // Gráfica "Presupuesto consumido por proyecto": los 5 proyectos
+          // del alcance del usuario con más gasto en el periodo elegido.
+          var presupuestoProyectosTop = proyectos.map(function(p) {
+            return { nombre: p.nombre, gastado: gastoProyectoMoneda(p.nombre), presupuesto: Number(p.presupuesto) || 0 };
+          }).sort(function(a, b) { return (b.gastado - a.gastado) || (b.presupuesto - a.presupuesto); }).slice(0, 5);
 
           // 4. Estado de proyectos
           var proyectosActivos = proyectos.filter(function(p) {
-            var hoy = new Date();
-            var inicio = new Date(p.fecha_inicio);
-            var fin = new Date(p.fecha_termino);
+            var hoy = hoyMX();
+            var inicio = fechaSoloDia(p.fecha_inicio);
+            var fin = fechaSoloDia(p.fecha_termino);
             return inicio <= hoy && fin >= hoy;
           }).length;
           var proyectosFinalizados = proyectos.filter(function(p) {
-            var hoy = new Date();
-            var fin = new Date(p.fecha_termino);
+            var hoy = hoyMX();
+            var fin = fechaSoloDia(p.fecha_termino);
             return fin < hoy;
           }).length;
           var proyectosPendientes = proyectos.length - proyectosActivos - proyectosFinalizados;
@@ -20123,6 +20205,7 @@
             comprasMes: totalComprasMes,
             ventasMes: totalVentasMes,
             presupuestoConsumido: porcentajePresupuesto,
+            presupuestoProyectosTop: presupuestoProyectosTop,
             proyectosActivos: proyectosActivos,
             proyectosFinalizados: proyectosFinalizados,
             proyectosPendientes: proyectosPendientes,
@@ -20297,7 +20380,7 @@
         var selMes = document.getElementById(idMes);
         var selAnio = document.getElementById(idAnio);
         if (!selMes || !selAnio) return;
-        var hoy = new Date();
+        var hoy = ahoraMX();
         if (!selMes.options.length) {
           selMes.innerHTML = MESES_INDICADOR.map(function(m, i) { return '<option value="' + i + '">' + m + '</option>'; }).join('');
         }
@@ -20446,11 +20529,11 @@
 
       // ---- Proyectos activos ----
       window.abrirIndicadorProyectosActivos = function() {
-        var hoy = new Date();
+        var hoy = hoyMX();
         var proyectosScope = filtrarProyectosSegunUsuario(actual);
         var activos = proyectosScope.filter(function(p) {
-          var inicio = new Date(p.fecha_inicio);
-          var fin = new Date(p.fecha_termino);
+          var inicio = fechaSoloDia(p.fecha_inicio);
+          var fin = fechaSoloDia(p.fecha_termino);
           return inicio <= hoy && fin >= hoy;
         });
         var cuerpo = document.getElementById('indicadorProyectosActivosCuerpo');
@@ -20459,7 +20542,7 @@
             activos.map(function(p) {
               var gastado = gastoProyectoMoneda(p.nombre);
               var disponible = p.limite - gastado;
-              return '<tr><td data-label="Empresa">' + (getAbreviaturaEmpresa(p.empresa) || p.empresa) + '</td><td data-label="Depto">' + mostrarDepto(getAbreviaturaDepartamento(p.departamento, p.empresa) || p.departamento) + '</td><td data-label="Proyecto"><strong>' + escapeHTML(p.nombre || '') + '</strong></td><td data-label="Cliente">' + escapeHTML(p.cliente || '') + '</td><td data-label="Presupuesto">' + formatoMoneda(p.presupuesto, p.moneda) + '</td><td data-label="Gastado">' + formatoMoneda(gastado, p.moneda) + '</td><td data-label="Disponible" style="color:' + (disponible < 0 ? 'var(--color-rojo)' : '#2e7d32') + '">' + formatoMoneda(disponible, p.moneda) + '</td><td data-label="Termina">' + (p.fecha_termino ? new Date(p.fecha_termino).toLocaleDateString() : '—') + '</td></tr>';
+              return '<tr><td data-label="Empresa">' + (getAbreviaturaEmpresa(p.empresa) || p.empresa) + '</td><td data-label="Depto">' + mostrarDepto(getAbreviaturaDepartamento(p.departamento, p.empresa) || p.departamento) + '</td><td data-label="Proyecto"><strong>' + escapeHTML(p.nombre || '') + '</strong></td><td data-label="Cliente">' + escapeHTML(p.cliente || '') + '</td><td data-label="Presupuesto">' + formatoMoneda(p.presupuesto, p.moneda) + '</td><td data-label="Gastado">' + formatoMoneda(gastado, p.moneda) + '</td><td data-label="Disponible" style="color:' + (disponible < 0 ? 'var(--color-rojo)' : '#2e7d32') + '">' + formatoMoneda(disponible, p.moneda) + '</td><td data-label="Termina">' + (p.fecha_termino ? fechaSoloDia(p.fecha_termino).toLocaleDateString() : '—') + '</td></tr>';
             }).join('');
         }
         window.abrirModalCard('indicadorProyectosActivosCard');
@@ -20599,33 +20682,97 @@
       // ============================================================
       // RENDERIZAR GRÁFICAS
       // ============================================================
-      // ===== Dispersión de Recursos: selección de la leyenda (17/12/2026) =====
-      // Petición del usuario: al actualizarse los indicadores se debe
-      // conservar la selección de Distribución por Proyecto o por Empresa
-      // (antes la gráfica se volvía a crear con las dos a la vista).
-      // Se guarda qué serie está oculta, por usuario, en este dispositivo.
-      var seleccionRadarDispersionCache = null;
-      function claveSeleccionRadarDispersion() {
-        return 'extinet_radar_dispersion_' + String((actual && actual.usuario) || '').trim().toUpperCase();
+      // ===== Gráficas: se actualizan con lo elegido (17/12/2026) =====
+      // Al actualizarse (cada 30 s en Indicadores, o al cambiar los datos
+      // en CXP) cada gráfica conserva lo que el usuario eligió en su
+      // leyenda (series o rebanadas ocultas): Presupuesto consumido por
+      // proyecto (Gastado / Presupuesto), Estado de proyectos (Activos /
+      // Finalizados / Pendientes), Dispersión de Recursos (por Proyecto /
+      // por Empresa) y la gráfica de CXP. Se guarda por usuario en este
+      // dispositivo. La de Dispersión usa la misma clave que antes.
+      var seleccionLeyendaCache = {};
+      function claveSeleccionLeyenda(nombre) {
+        return 'extinet_' + nombre + '_' + String((actual && actual.usuario) || '').trim().toUpperCase();
       }
-      function seleccionRadarDispersion() {
-        if (seleccionRadarDispersionCache && seleccionRadarDispersionCache.clave === claveSeleccionRadarDispersion()) return seleccionRadarDispersionCache.ocultas;
+      function seleccionLeyendaGrafica(nombre) {
+        var clave = claveSeleccionLeyenda(nombre);
+        if (seleccionLeyendaCache[clave]) return seleccionLeyendaCache[clave];
         var ocultas = {};
         try {
-          var guardado = JSON.parse(localStorage.getItem(claveSeleccionRadarDispersion()) || '{}');
+          var guardado = JSON.parse(localStorage.getItem(clave) || '{}');
           if (guardado && typeof guardado === 'object') ocultas = guardado;
         } catch (e) { ocultas = {}; }
-        seleccionRadarDispersionCache = { clave: claveSeleccionRadarDispersion(), ocultas: ocultas };
+        seleccionLeyendaCache[clave] = ocultas;
         return ocultas;
       }
-      function guardarSeleccionRadarDispersion(chart) {
-        if (!chart || !chart.data || !chart.data.datasets) return;
+      function graficaPorRebanada(chart) {
+        var tipo = chart && chart.config && chart.config.type;
+        return tipo === 'doughnut' || tipo === 'pie' || tipo === 'polarArea';
+      }
+      function guardarSeleccionLeyenda(nombre, chart) {
+        if (!chart || !chart.data) return;
         var ocultas = {};
-        chart.data.datasets.forEach(function(ds, i) {
-          if (!chart.isDatasetVisible(i)) ocultas[ds.label] = true;
+        if (graficaPorRebanada(chart)) {
+          (chart.data.labels || []).forEach(function(etiqueta, i) { if (!chart.getDataVisibility(i)) ocultas[etiqueta] = true; });
+        } else {
+          (chart.data.datasets || []).forEach(function(ds, i) { if (!chart.isDatasetVisible(i)) ocultas[ds.label] = true; });
+        }
+        var clave = claveSeleccionLeyenda(nombre);
+        seleccionLeyendaCache[clave] = ocultas;
+        try { localStorage.setItem(clave, JSON.stringify(ocultas)); } catch (e) {}
+      }
+      // Vuelve a ocultar, en la gráfica recién creada, lo que el usuario
+      // tenía oculto.
+      function aplicarSeleccionLeyenda(nombre, chart) {
+        if (!chart || !chart.data) return;
+        var ocultas = seleccionLeyendaGrafica(nombre);
+        var cambio = false;
+        if (graficaPorRebanada(chart)) {
+          (chart.data.labels || []).forEach(function(etiqueta, i) {
+            if (ocultas[etiqueta] === true && chart.getDataVisibility(i)) { chart.toggleDataVisibility(i); cambio = true; }
+          });
+        } else {
+          (chart.data.datasets || []).forEach(function(ds, i) {
+            if (ocultas[ds.label] === true && chart.isDatasetVisible(i)) { chart.setDatasetVisibility(i, false); cambio = true; }
+          });
+        }
+        if (cambio) chart.update('none');
+      }
+      // Opciones de la leyenda: el clic hace lo de siempre (ocultar o
+      // mostrar) y además guarda la selección.
+      function leyendaConSeleccion(nombre, opciones) {
+        var o = opciones || {};
+        o.onClick = function(e, item, legend) {
+          var ch = legend.chart;
+          var tipo = ch && ch.config && ch.config.type;
+          var propia = Chart.overrides && Chart.overrides[tipo] && Chart.overrides[tipo].plugins && Chart.overrides[tipo].plugins.legend;
+          var porDefecto = (propia && typeof propia.onClick === 'function') ? propia.onClick : Chart.defaults.plugins.legend.onClick;
+          if (typeof porDefecto === 'function') porDefecto.call(this, e, item, legend);
+          guardarSeleccionLeyenda(nombre, ch);
+        };
+        return o;
+      }
+      // El clic en la tarjeta de una gráfica abre su módulo, pero no si se
+      // tocó la leyenda (ahí solo se ocultan o muestran series). Antes el
+      // clic en la leyenda también abría el módulo y, como la tarjeta se
+      // volvía a ligar en cada actualización, el clic se repetía.
+      function clicEnLeyendaGrafica(chart, e) {
+        var lg = chart && chart.legend;
+        if (!lg || !chart.canvas || e.target !== chart.canvas || (lg.options && lg.options.display === false)) return false;
+        var r = chart.canvas.getBoundingClientRect();
+        var x = e.clientX - r.left, y = e.clientY - r.top;
+        return x >= lg.left && x <= lg.right && y >= lg.top && y <= lg.bottom;
+      }
+      function ligarClicTarjetaGrafica(canvas, clave, accion) {
+        var tarjeta = canvas && canvas.parentElement && canvas.parentElement.parentElement;
+        if (!tarjeta) return;
+        tarjeta._accionGrafica = accion;
+        if (tarjeta.dataset.clicGrafica === '1') return;
+        tarjeta.dataset.clicGrafica = '1';
+        tarjeta.addEventListener('click', function(e) {
+          if (clicEnLeyendaGrafica(chartsInstances[clave], e)) return;
+          if (typeof tarjeta._accionGrafica === 'function') tarjeta._accionGrafica(e);
         });
-        seleccionRadarDispersionCache = { clave: claveSeleccionRadarDispersion(), ocultas: ocultas };
-        try { localStorage.setItem(claveSeleccionRadarDispersion(), JSON.stringify(ocultas)); } catch (e) {}
       }
 
       function renderGraficas() {
@@ -20673,7 +20820,7 @@
               }
             }
           });
-          ctx1.parentElement.parentElement.addEventListener('click', function() {
+          ligarClicTarjetaGrafica(ctx1, 'comprasMes', function() {
             window.mostrarModulo('oc');
           });
         }
@@ -20703,7 +20850,7 @@
               }
             }
           });
-          ctx2.parentElement.parentElement.addEventListener('click', function() {
+          ligarClicTarjetaGrafica(ctx2, 'ventasMes', function() {
             window.mostrarModulo('cxc');
           });
         }
@@ -20711,10 +20858,13 @@
         // 3. Presupuesto por proyecto (Top 5)
         var ctx3 = document.getElementById('chartPresupuestoProyectos');
         if (ctx3) {
-          var proys = proyectos.slice(0, 5);
+          // Con el alcance del usuario y el periodo elegido (17/12/2026);
+          // antes tomaba los 5 primeros proyectos de toda la empresa y su
+          // gasto total, sin filtros.
+          var proys = d.presupuestoProyectosTop || [];
           var labels3 = proys.map(function(p) { return p.nombre; });
-          var gastados = proys.map(function(p) { return gastoProyectoMoneda(p.nombre); });
-          var presupuestos = proys.map(function(p) { return p.presupuesto || 0; });
+          var gastados = proys.map(function(p) { return p.gastado; });
+          var presupuestos = proys.map(function(p) { return p.presupuesto; });
           chartsInstances.presupuestoProyectos = new Chart(ctx3, {
             type: 'bar',
             data: {
@@ -20736,13 +20886,14 @@
             options: {
               responsive: true,
               maintainAspectRatio: false,
-              plugins: { legend: { position: 'top', labels: { boxWidth: 12, fontSize: 10 } } },
+              plugins: { legend: leyendaConSeleccion('presupuesto_proyectos', { position: 'top', labels: { boxWidth: 12, fontSize: 10 } }) },
               scales: {
                 y: { beginAtZero: true, ticks: { callback: function(v) { return '$' + v.toLocaleString(); } } }
               }
             }
           });
-          ctx3.parentElement.parentElement.addEventListener('click', function() {
+          aplicarSeleccionLeyenda('presupuesto_proyectos', chartsInstances.presupuestoProyectos);
+          ligarClicTarjetaGrafica(ctx3, 'presupuestoProyectos', function() {
             window.mostrarModulo('proyectos');
           });
         }
@@ -20763,11 +20914,12 @@
             options: {
               responsive: true,
               maintainAspectRatio: false,
-              plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, fontSize: 10 } } },
+              plugins: { legend: leyendaConSeleccion('estado_proyectos', { position: 'bottom', labels: { boxWidth: 12, fontSize: 10 } }) },
               cutout: '60%'
             }
           });
-          ctx4.parentElement.parentElement.addEventListener('click', function() {
+          aplicarSeleccionLeyenda('estado_proyectos', chartsInstances.estadoProyectos);
+          ligarClicTarjetaGrafica(ctx4, 'estadoProyectos', function() {
             window.mostrarModulo('proyectos');
           });
         }
@@ -20798,7 +20950,7 @@
               }
             }
           });
-          ctx5.parentElement.parentElement.addEventListener('click', function() {
+          ligarClicTarjetaGrafica(ctx5, 'comprasEmpresa', function() {
             window.mostrarModulo('oc');
           });
         }
@@ -20832,7 +20984,7 @@
               indexAxis: 'y'
             }
           });
-          ctx6.parentElement.parentElement.addEventListener('click', function() {
+          ligarClicTarjetaGrafica(ctx6, 'topProveedores', function() {
             window.mostrarModulo('oc');
           });
         }
@@ -20866,7 +21018,7 @@
               indexAxis: 'y'
             }
           });
-          ctx6b.parentElement.parentElement.addEventListener('click', function() {
+          ligarClicTarjetaGrafica(ctx6b, 'topVendedores', function() {
             window.mostrarModulo('oc');
           });
         }
@@ -20895,7 +21047,7 @@
               }
             }
           });
-          ctx7.parentElement.parentElement.addEventListener('click', function() {
+          ligarClicTarjetaGrafica(ctx7, 'cxcCxp', function() {
             if (d.totalCXC > d.totalCXP) {
               window.mostrarModulo('cxc');
             } else {
@@ -20935,7 +21087,7 @@
               }
             }
           });
-          ctx8.parentElement.parentElement.addEventListener('click', function() {
+          ligarClicTarjetaGrafica(ctx8, 'flujoAutorizaciones', function() {
             window.mostrarModulo('oc');
           });
         }
@@ -20945,7 +21097,7 @@
         // Empresa) se conserva al actualizar los indicadores (17/12/2026).
         var ctxRadar = document.getElementById('chartRadarEjecutivo');
         if (ctxRadar) {
-          var selRadar = seleccionRadarDispersion();
+          var selRadar = seleccionLeyendaGrafica('radar_dispersion');
           chartsInstances.radarEjecutivo = new Chart(ctxRadar, {
             type: 'radar',
             data: {
@@ -20977,14 +21129,7 @@
               maintainAspectRatio: false,
               animation: { duration: 800, easing: 'easeOutQuart' },
               plugins: {
-                legend: {
-                  display: true, position: 'bottom', labels: { boxWidth: 12, fontSize: 11 },
-                  onClick: function(e, item, legend) {
-                    var porDefecto = Chart.defaults.plugins.legend.onClick;
-                    if (typeof porDefecto === 'function') porDefecto.call(this, e, item, legend);
-                    guardarSeleccionRadarDispersion(legend.chart);
-                  }
-                },
+                legend: leyendaConSeleccion('radar_dispersion', { display: true, position: 'bottom', labels: { boxWidth: 12, fontSize: 11 } }),
                 tooltip: {
                   callbacks: {
                     label: function(ctx) {
@@ -21597,8 +21742,8 @@
             moneda: oc.moneda || 'MXN',
             montototal: oc.montototal || 0,
             montomxn: oc.montomxn || 0,
-            fechapago: oc.fechapago || new Date().toISOString(),
-            fechaentrega: oc.fechaentrega || new Date().toISOString(),
+            fechapago: oc.fechapago || null,
+            fechaentrega: oc.fechaentrega || null,
             productos: productos
           };
 
@@ -21958,8 +22103,8 @@
             moneda: oc.moneda || 'MXN',
             montototal: oc.montototal || 0,
             montomxn: nuevoMontoMXN,
-            fechapago: oc.fechapago || new Date().toISOString(),
-            fechaentrega: oc.fechaentrega || new Date().toISOString(),
+            fechapago: oc.fechapago || null,
+            fechaentrega: oc.fechaentrega || null,
             productos: productos
           };
           var motivoExceso = sinProyectoParidad ? 'OC SIN PROYECTO: requiere autorización directa de pago del Director General (no aplica la regla del 60/40).' + (await notaComprasDirectorSinProyectoOC(oc)) : (excedePorSiSola ?
@@ -22168,7 +22313,7 @@
 
           var cantidad = Number(datos.cantidad) || 0;
           var esEntrada = cantidad >= 0;
-          var ahora = new Date();
+          var ahora = ahoraMX();
           var fechaTxt = ahora.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) +
             ' ' + ahora.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false });
           var texto =
@@ -22204,7 +22349,7 @@
           if (!prod) return;
           var almacen = (almacenesCache || []).find(function(a) { return String(a.id) === String(prod.almacen_id); });
           if (!esAlmacenVexpar(almacen)) return;
-          var ahora = new Date();
+          var ahora = ahoraMX();
           var fechaTxt = ahora.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) +
             ' ' + ahora.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false });
           var texto =
@@ -22262,7 +22407,7 @@
         } else {
           cuerpo.innerHTML = lista.map(function(m) {
             var colorTipo = m.tipo === 'ENTRADA' ? '#2e7d32' : 'var(--color-rojo)';
-            var fechaTxt = m.fecha ? new Date(m.fecha).toLocaleString('es-MX') : '';
+            var fechaTxt = m.fecha ? aHoraMX(m.fecha).toLocaleString('es-MX') : '';
             return '<tr>' +
               '<td>' + fechaTxt + '</td>' +
               '<td><code>' + escapeHTML(m.codigo || '') + '</code></td>' +
@@ -22726,8 +22871,7 @@
 
       // Fecha de hoy (día local) en formato AAAA-MM-DD.
       function fechaHoyLocalISO() {
-        var h = new Date();
-        return h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0') + '-' + String(h.getDate()).padStart(2, '0');
+        return fechaHoyMX();   // hora del centro (17/12/2026)
       }
       var montosPagoEnCurso = null;
 
@@ -23231,7 +23375,7 @@
             existente.presupuesto = nuevoPres; existente.limite = nuevoPres;
           }
           if (!existente) {
-            var hoy = new Date().toISOString().slice(0, 10);
+            var hoy = fechaHoyMX();
             var total = Number(oc.montototal) || 0;
             var nuevo = {
               empresa: oc.empresa, departamento: oc.departamento, nombre: nombre,
@@ -23520,13 +23664,24 @@
       // uno por uno). Primero obtiene todos los Chat ID y luego envía a cada
       // chat distinto (misma persona con 2 cuentas = un solo aviso).
       // enviar(chatId, usuario) devuelve true si salió.
+      // Quien hace la acción no recibe su propio aviso (17/12/2026): si un
+      // destinatario comparte el Chat ID con quien detonó el aviso (ADMIN y
+      // AAMS usan el mismo Telegram), a esa cuenta no se le envía. Si lo
+      // detona otra persona, sale una sola vez a ese chat. Todos los que
+      // usan esta función son avisos por una acción de quien tiene la
+      // sesión; los recordatorios programados no pasan por aquí.
       async function enviarTelegramEnParalelo(usuarios, enviar) {
-        var res = { enviados: [], sinChatId: [], fallidos: [] };
-        var chatIds = await Promise.all(usuarios.map(function(u) { return obtenerTelegramChatIdUsuario(u); }));
+        var res = { enviados: [], sinChatId: [], fallidos: [], mismoChatQueQuienAvisa: [] };
+        var actor = actual ? String(actual.usuario || actual.u || '').trim() : '';
+        var consultas = usuarios.map(function(u) { return obtenerTelegramChatIdUsuario(u); });
+        if (actor) consultas.push(obtenerTelegramChatIdUsuario(actor));
+        var chatIds = await Promise.all(consultas);
+        var chatActor = actor ? chatIds.pop() : null;
         var chatsUsados = {};
         var estados = await Promise.all(usuarios.map(function(u, i) {
           var chatId = chatIds[i];
           if (!chatId) return 'sin';
+          if (chatActor && String(chatId) === String(chatActor)) return 'actor';
           if (chatsUsados[chatId]) return 'repetido';
           chatsUsados[chatId] = true;
           return Promise.resolve().then(function() { return enviar(chatId, u); })
@@ -23535,8 +23690,10 @@
         estados.forEach(function(e, i) {
           if (e === 'sin') res.sinChatId.push(usuarios[i]);
           else if (e === 'falla') res.fallidos.push(usuarios[i]);
+          else if (e === 'actor') res.mismoChatQueQuienAvisa.push(usuarios[i]);
           else res.enviados.push(usuarios[i]);
         });
+        if (res.mismoChatQueQuienAvisa.length) console.log('Aviso de Telegram no enviado a ' + res.mismoChatQueQuienAvisa.join(', ') + ': es el mismo Telegram de ' + actor + ', quien hizo la acción.');
         return res;
       }
 
@@ -23653,7 +23810,7 @@
             lineasSaldo += '💚 <b>Saldo a favor con el proveedor:</b> ' + escaparHTMLTelegram(conMoneda(Number(info.saldoFavor))) + '\n' +
               (info.notaSaldoFavor ? '🗒️ <b>Nota:</b> ' + escaparHTMLTelegram(String(info.notaSaldoFavor).length > 200 ? String(info.notaSaldoFavor).slice(0, 200) + '…' : info.notaSaldoFavor) + '\n' : '');
           }
-          var fechaTxt = new Date().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
+          var fechaTxt = ahoraMX().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
           var texto =
             (esParcialidad ? '✅ <b>Pago parcial realizado</b>\n\n' : '✅ <b>Pago realizado</b>\n\n') +
@@ -23672,6 +23829,7 @@
           resultado.enviados = envioPago.enviados;
           resultado.sinChatId = envioPago.sinChatId;
           resultado.fallidos = envioPago.fallidos;
+          resultado.mismoChatQueQuienAvisa = envioPago.mismoChatQueQuienAvisa;
           if (resultado.sinChatId.length) console.warn('Sin Chat ID de Telegram registrado: ' + resultado.sinChatId.join(', '));
         } catch (e) {
           console.error('No se pudo enviar el aviso de pago por Telegram:', e);
@@ -23682,7 +23840,7 @@
 
       // ===== DATOS COMUNES DE LOS AVISOS DE OC (09/11/2026) =====
       function fechaCortaTelegram(valor) {
-        var f = fechaLocalVale(valor);
+        var f = diaCalendarioMX(valor);
         return f ? f.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
       }
       function lineasDatosOCTelegram(oc) {
@@ -23910,6 +24068,7 @@
           resultado.enviados = envioJefes.enviados;
           resultado.sinChatId = envioJefes.sinChatId;
           resultado.fallidos = envioJefes.fallidos;
+          resultado.mismoChatQueQuienAvisa = envioJefes.mismoChatQueQuienAvisa;
           if (resultado.sinChatId.length) console.warn('Jefes sin Chat ID de Telegram registrado: ' + resultado.sinChatId.join(', '));
           console.log('Aviso de OC por aprobar — enviados: ' + (resultado.enviados.join(', ') || 'ninguno') +
             (resultado.sinChatId.length ? ' · sin Chat ID: ' + resultado.sinChatId.join(', ') : '') + (resultado.fallidos.length ? ' · fallidos: ' + resultado.fallidos.join(', ') : ''));
@@ -23935,6 +24094,7 @@
         }
         if (res.sinChatId && res.sinChatId.length) partes.push('⚠️ No les llegó el aviso por no tener Telegram registrado: ' + res.sinChatId.join(', ') + '.');
         if (res.fallidos && res.fallidos.length) partes.push('⚠️ No se pudo enviar el aviso ahora a: ' + res.fallidos.join(', ') + ' (se reintenta solo).');
+        if (res.mismoChatQueQuienAvisa && res.mismoChatQueQuienAvisa.length) partes.push('ℹ️ No se envió a ' + res.mismoChatQueQuienAvisa.join(', ') + ': usa el mismo Telegram que tú.');
         if (!partes.length && res.motivo) partes.push('⚠️ ' + res.motivo);
         return partes.length ? '\n\n' + partes.join('\n') : '';
       }
@@ -23962,9 +24122,17 @@
         return ultimo || oc.pago2_fecha_confirmacion || oc.pago1_fecha_confirmacion || oc.fechapago || null;
       }
       function textoDias(n) { return n === 1 ? '1 día' : n + ' días'; }
+      // Días de calendario (hora del centro) entre la fecha y hoy: cambia
+      // a medianoche, no por hora (17/12/2026).
+      function diaCalendarioMX(valor) {
+        if (!valor) return null;
+        var t = String(valor);
+        var f = /^\d{4}-\d{2}-\d{2}$/.test(t) ? fechaSoloDia(t) : aHoraMX(t);
+        return isNaN(f.getTime()) ? null : new Date(f.getFullYear(), f.getMonth(), f.getDate());
+      }
       function diasDesdeFecha(valor) {
-        var f = fechaLocalVale(valor);
-        return f ? Math.floor((Date.now() - f.getTime()) / 86400000) : 0;
+        var f = diaCalendarioMX(valor);
+        return f ? Math.round((hoyMX().getTime() - f.getTime()) / 86400000) : 0;
       }
       async function tomarRecordatorioOC(oc, columna, dias) {
         var limite = new Date(Date.now() - dias * 86400000).toISOString();
@@ -23978,7 +24146,7 @@
       var revisandoRecordatoriosOC = false;
       async function revisarRecordatoriosOC() {
         if (revisandoRecordatoriosOC || !actual) return;
-        var hora = new Date().getHours();
+        var hora = horaMX();
         if (hora < HORA_INICIO_RECORDATORIOS || hora >= HORA_FIN_RECORDATORIOS) return;
         revisandoRecordatoriosOC = true;
         try {
@@ -24130,8 +24298,7 @@
         return null;
       }
       function inicioDeHoyISO() {
-        var h = new Date();
-        return new Date(h.getFullYear(), h.getMonth(), h.getDate()).toISOString();
+        return inicioDiaMXISO();   // medianoche de la hora del centro (17/12/2026)
       }
       async function tomarAvisoDiarioOC(oc, columna) {
         var limite = inicioDeHoyISO();
@@ -24276,7 +24443,7 @@
       var revisandoPagosPendientesCCHF = false;
       async function revisarPagosProgramadosOC() {
         if (revisandoPagosPendientesCCHF || !actual) return;
-        var hora = new Date().getHours();
+        var hora = horaMX();
         if (hora < HORA_INICIO_RECORDATORIOS || hora >= HORA_FIN_RECORDATORIOS) return;
         revisandoPagosPendientesCCHF = true;
         try {
@@ -24486,7 +24653,7 @@
       var revisandoReporteFacturas = false;
       async function revisarReporteMensualFacturas() {
         if (revisandoReporteFacturas || !actual) return;
-        var ahora = new Date();
+        var ahora = ahoraMX();   // día y hora del centro
         if (ahora.getHours() < HORA_INICIO_RECORDATORIOS || ahora.getHours() >= HORA_FIN_RECORDATORIOS) return;
         var dia = ahora.getDate();
         var ultimoDia = new Date(ahora.getFullYear(), ahora.getMonth() + 1, 0).getDate();
@@ -24656,7 +24823,7 @@
       var revisandoComplementosCXC = false;
       async function revisarComplementosCXC() {
         if (revisandoComplementosCXC || !actual) return;
-        var hora = new Date().getHours();
+        var hora = horaMX();
         if (hora < HORA_INICIO_RECORDATORIOS || hora >= HORA_FIN_RECORDATORIOS) return;
         revisandoComplementosCXC = true;
         try {
@@ -24749,6 +24916,7 @@
         if (r.enviados.length) partes.push('📨 Aviso por Telegram enviado a: ' + r.enviados.join(', ') + '.');
         if (r.sinChatId.length) partes.push('⚠️ Sin Chat ID de Telegram (no se les avisó): ' + r.sinChatId.join(', ') + '.');
         if (r.fallidos.length) partes.push('⚠️ Telegram rechazó el envío a: ' + r.fallidos.join(', ') + ' (¿le escribió al bot ' + NOMBRE_BOT_TELEGRAM + ' ' + USUARIO_BOT_TELEGRAM + ' y tocó Iniciar?).');
+        if (r.mismoChatQueQuienAvisa && r.mismoChatQueQuienAvisa.length) partes.push('ℹ️ No se envió a ' + r.mismoChatQueQuienAvisa.join(', ') + ': usa el mismo Telegram que tú.');
         if (r.motivo) partes.push('⚠️ Aviso por Telegram no enviado: ' + r.motivo);
         return partes.length ? partes.join('\n') : '⚠️ Aviso por Telegram: no se envió a nadie.';
       }
@@ -26702,7 +26870,7 @@
           codigo: oc.codigo, proyectonombre: oc.proyecto, empresa: proyecto.empresa, departamento: proyecto.departamento,
           proveedor: oc.proveedor, responsable: oc.responsable, solicitante: oc.responsable, elaborador: oc.elaborador,
           moneda: oc.moneda || 'MXN', montototal: oc.montototal || 0, montomxn: oc.montomxn || 0,
-          fechapago: oc.fechapago || new Date().toISOString(), fechaentrega: oc.fechaentrega || new Date().toISOString(),
+          fechapago: oc.fechapago || null, fechaentrega: oc.fechaentrega || null,
           productos: Array.isArray(productos) ? productos : []
         };
         var motivo;
@@ -26838,8 +27006,8 @@
         // Fechas en dd/mm/aaaa sin corrimiento de zona horaria (antes la
         // fecha de entrega salía un día antes: "2026-11-26" se leía como
         // medianoche UTC = 25/11 en México).
-        mensaje += '📅 *Fecha Pago:* ' + fechaSoloDia(datosOC.fechapago).toLocaleDateString('es-MX') + '\n';
-        mensaje += '📅 *Fecha Entrega:* ' + fechaSoloDia(datosOC.fechaentrega).toLocaleDateString('es-MX') + '\n';
+        mensaje += '📅 *Fecha Pago:* ' + (datosOC.fechapago ? fechaSoloDia(datosOC.fechapago).toLocaleDateString('es-MX') : 'Sin fecha') + '\n';
+        mensaje += '📅 *Fecha Entrega:* ' + (datosOC.fechaentrega ? fechaSoloDia(datosOC.fechaentrega).toLocaleDateString('es-MX') : 'Sin fecha') + '\n';
         mensaje += '💰 *Moneda:* ' + e(datosOC.moneda) + '\n';
         mensaje += '💰 *Total:* ' + formatoMoneda(datosOC.montototal, datosOC.moneda) + '\n';
         mensaje += '💰 *Equivalente MXN:* ' + formatoMoneda(datosOC.montomxn, 'MXN') + '\n';
@@ -26994,7 +27162,7 @@
         // #cxpFiltroEstadosModal (ver window.aplicarFiltroEstadosCXP), que
         // ya dispara su propio window.renderCXP() al aplicarse.
 
-        var hoy = new Date();
+        var hoy = hoyMX();
         var haceUnMes = new Date(hoy);
         haceUnMes.setMonth(haceUnMes.getMonth() - 1);
         // Día local (no UTC): después de las 18:00 en el centro de México,
@@ -27484,7 +27652,7 @@
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
-              legend: { display: true, position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+              legend: leyendaConSeleccion('cxp_distribucion', { display: true, position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } }),
               tooltip: {
                 callbacks: {
                   label: function(ctx) { return ctx.label + ': $' + Number(ctx.raw || 0).toLocaleString(); }
@@ -27493,6 +27661,7 @@
             }
           }
         });
+        aplicarSeleccionLeyenda('cxp_distribucion', chartsInstances.cxpPolar);
       }
 
       function obtenerInfoProyectoCXC(cxc) {
@@ -27508,8 +27677,9 @@
 
       function estadoRealCXC(c) {
         if (c.estado === 'PAGADO') return 'PAGADO';
-        var hoy = new Date();
-        var fPago = new Date(c.fecha_pago);
+        // Vencida a partir del día siguiente a su fecha de pago (hora del centro).
+        var hoy = hoyMX();
+        var fPago = fechaSoloDia(c.fecha_pago);
         if (fPago < hoy) return 'VENCIDO';
         return 'PENDIENTE';
       }
@@ -27521,16 +27691,16 @@
       // podrá subir después el complemento de pago.
       async function crearCXCDesdeOF(of) {
         try {
-          var hoy = new Date();
-          var fechaLimite = new Date(hoy.getTime() + 30 * 24 * 60 * 60 * 1000);
+          var hoy = fechaHoyMX();
+          var fechaLimite = sumarDiasISO(hoy, 30);
           var nuevaCuenta = {
             cliente: (of.razon_social || '').toUpperCase(),
             oc_contrato: of.odc_contrato || of.oc_numero || of.folio || '',
             concepto: 'OF ' + (of.folio || ''),
             folio_factura: (of.folio_factura || '').toUpperCase(),
-            fecha_emision: hoy.toISOString(),
+            fecha_emision: hoy,
             fecha_registro: hoy.toISOString(),
-            fecha_pago: fechaLimite.toISOString(),
+            fecha_pago: fechaLimite,
             importe: of.suma || of.monto || 0,
             moneda: of.moneda || 'MXN',
             estado: 'PENDIENTE',
@@ -27731,11 +27901,11 @@
         var fInicio = document.getElementById('cxcFechaInicio');
         var fFin = document.getElementById('cxcFechaFin');
         if (!fInicio.value && !fFin.value) {
-          var hoy = new Date();
+          var hoy = hoyMX();
           var haceUnMes = new Date(hoy);
           haceUnMes.setMonth(haceUnMes.getMonth() - 1);
-          fInicio.value = haceUnMes.toISOString().split('T')[0];
-          fFin.value = hoy.toISOString().split('T')[0];
+          fInicio.value = fechaISOLocal(haceUnMes);
+          fFin.value = fechaISOLocal(hoy);
         }
         fInicio.onchange = function() { window.renderCXC(); };
         fFin.onchange = function() { window.renderCXC(); };
@@ -27820,13 +27990,13 @@
         }
 
         if (fechaInicio) {
-          var fechaInicioObj = new Date(fechaInicio);
-          cuentas = cuentas.filter(function(c) { return new Date(c.fecha_pago) >= fechaInicioObj; });
+          var fechaInicioObj = fechaSoloDia(fechaInicio);
+          cuentas = cuentas.filter(function(c) { return fechaSoloDia(c.fecha_pago) >= fechaInicioObj; });
         }
         if (fechaFin) {
-          var fechaFinObj = new Date(fechaFin);
+          var fechaFinObj = fechaSoloDia(fechaFin);
           fechaFinObj.setHours(23, 59, 59, 999);
-          cuentas = cuentas.filter(function(c) { return new Date(c.fecha_pago) <= fechaFinObj; });
+          cuentas = cuentas.filter(function(c) { return fechaSoloDia(c.fecha_pago) <= fechaFinObj; });
         }
 
         // Filtro de estados: ventana modal de selección múltiple
@@ -28050,7 +28220,7 @@
         // B/C/... si ya existe una SPM para el mismo mes / empresa /
         // departamento.
         try {
-          var hoy = new Date();
+          var hoy = ahoraMX();
           var aaaaMM = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
           var baseFolio = 'SPM-' + aaaaMM;
           var { data, error: errorSPM } = await supabase.from('documentos_cxp')
@@ -28707,6 +28877,7 @@
         res.enviados = envio.enviados;
         res.sinChatId = envio.sinChatId;
         res.fallidos = envio.fallidos;
+        res.mismoChatQueQuienAvisa = envio.mismoChatQueQuienAvisa;
         return res;
       }
       async function notificarSPMAutorizada(d) {
@@ -29152,7 +29323,7 @@
             cliente: oc.cliente || 'No especificado', proveedor: oc.proveedor, rfc: oc.rfc || 'No especificado',
             responsable: oc.responsable, solicitante: oc.responsable || 'No especificado', elaborador: oc.elaborador || 'Desconocido',
             moneda: oc.moneda || 'MXN', montototal: oc.montototal || 0, montomxn: oc.montomxn || 0,
-            fechapago: oc.fechapago || new Date().toISOString(), fechaentrega: oc.fechaentrega || new Date().toISOString(),
+            fechapago: oc.fechapago || null, fechaentrega: oc.fechaentrega || null,
             productos: Array.isArray(productosOC) ? productosOC : []
           };
           var motivo = 'EXCEDE EL PRESUPUESTO DE COMPRAS (VDC-3) de ' + info.usuario + ' en la SPM ' + info.spm_folio + ': presupuesto ' +
@@ -29981,7 +30152,7 @@
       // captura se toma del campo Mes; en el PDF, del mes guardado.
       function numeroMesSPM(mes) {
         var i = MESES_INDICADOR.map(function(m) { return String(m).toLowerCase(); }).indexOf(String(mes || '').toLowerCase());
-        if (i < 0) i = new Date().getMonth();
+        if (i < 0) i = ahoraMX().getMonth();
         return String(i + 1).padStart(2, '0');
       }
 
@@ -30313,7 +30484,7 @@
 
         // Mes/año: se auto-asignan al mes y año actuales (el usuario los
         // puede cambiar si va a capturar la SPM de otro periodo).
-        var hoy = new Date();
+        var hoy = ahoraMX();
         var selMes = document.getElementById('spmMes');
         if (selMes && !selMes.dataset.lleno) {
           selMes.innerHTML = MESES_INDICADOR.map(function(m) { return '<option value="' + m + '">' + m + '</option>'; }).join('');
@@ -30363,7 +30534,7 @@
       }
 
       function textoFechaEdicionSPM(iso) {
-        var f = new Date(iso);
+        var f = aHoraMX(iso);
         if (isNaN(f.getTime())) return '';
         return f.toLocaleDateString('es-MX') + ' ' + f.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
       }
@@ -30429,8 +30600,8 @@
         var inputSolicitanteEdicion = document.getElementById('spmSolicitante');
         if (inputSolicitanteEdicion) inputSolicitanteEdicion.value = d.solicitante || (actual ? actual.usuario : '');
 
-        selMes.value = d.mes || MESES_INDICADOR[new Date().getMonth()];
-        document.getElementById('spmAnio').value = d.anio || new Date().getFullYear();
+        selMes.value = d.mes || MESES_INDICADOR[ahoraMX().getMonth()];
+        document.getElementById('spmAnio').value = d.anio || ahoraMX().getFullYear();
         document.getElementById('spmFechaCreacion').value = d.fecha_registro ? new Date(d.fecha_registro).toLocaleDateString() : (d.fecha ? new Date(d.fecha).toLocaleDateString() : '');
         document.getElementById('spmTipo').value = d.tipo_spm || 'NORMAL';
         document.getElementById('spmVersion').value = d.version_spm || 'A';
@@ -30610,7 +30781,7 @@
           concepto: 'SPM ' + mes + ' ' + anio + (tipoSpm === 'COMPLEMENTO' ? ' (Complemento)' : ''),
           beneficiario: 'Personal SYS / TKC',
           folio: folio,
-          fecha: new Date().toISOString().slice(0, 10),
+          fecha: fechaHoyMX(),
           monto: granTotal,
           moneda: 'MXN',
           cliente: null,
@@ -30891,8 +31062,8 @@
             '<td data-label="OC/Contrato">' + c.oc_contrato + '</td>' +
             '<td data-label="Concepto">' + c.concepto + '</td>' +
             '<td data-label="Folio Factura">' + c.folio_factura + '</td>' +
-            '<td data-label="F.Emisión">' + new Date(c.fecha_emision).toLocaleDateString() + '</td>' +
-            '<td data-label="F.Pago">' + new Date(c.fecha_pago).toLocaleDateString() + '</td>' +
+            '<td data-label="F.Emisión">' + fechaSoloDia(c.fecha_emision).toLocaleDateString() + '</td>' +
+            '<td data-label="F.Pago">' + fechaSoloDia(c.fecha_pago).toLocaleDateString() + '</td>' +
             '<td data-label="Moneda">' + c.moneda + '</td>' +
             '<td data-label="Importe">' + formatoMoneda(c.importe, c.moneda) + '</td>' +
             '<td data-label="Estado"><span class="badge ' + badgeClass + '">' + estadoReal + '</span></td>' +
@@ -32795,7 +32966,7 @@
             var proyecto = proyectoDeOC(o);
             var cliente = proyecto ? proyecto.cliente : '—';
             var fechaPago = o.fechapago ? fechaSoloDia(o.fechapago).toLocaleDateString() : '—';
-            var fechaEntrega = o.fechaentrega ? new Date(o.fechaentrega).toLocaleDateString() : '—';
+            var fechaEntrega = o.fechaentrega ? fechaSoloDia(o.fechaentrega).toLocaleDateString() : '—';
 
             tablaOC.innerHTML +=
               '<tr class="fila-oc-info ' + rowClass + '" data-oc-id="' + o.id + '">' +
@@ -33282,7 +33453,7 @@
           doc.setFontSize(9);
           doc.setTextColor(100, 100, 100);
           cursorY += 14;
-          doc.text('Generado: ' + new Date().toLocaleString(), margin, cursorY);
+          doc.text('Generado: ' + ahoraMX().toLocaleString(), margin, cursorY);
           cursorY += 16;
 
           var empresasOrdenadas = Object.keys(grupos).sort();
@@ -35049,7 +35220,7 @@
       // ----- Panel del Administrador (Colaboradores) -----
       function fechaHoraBio(f) {
         if (!f) return '—';
-        var d = new Date(f);
+        var d = aHoraMX(f);
         if (isNaN(d.getTime())) return '—';
         // Fecha y hora en renglones aparte: así no se parten a la mitad en pantallas angostas.
         return d.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) + '<br>' + d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
@@ -35909,15 +36080,51 @@
       // ============================================================
       // INICIALIZACIÓN
       // ============================================================
+      // Fechas automáticas: toman el día de creación (hora del centro) y
+      // solo cambian cuando cambia el día, no por hora. Si el sistema queda
+      // abierto después de medianoche, los campos que aún tienen la fecha
+      // automática del día anterior pasan al día nuevo; lo que el usuario
+      // capturó a mano no se toca.
+      var diaSistemaMX = '';
+      var vigilanteDiaMX = null;
+      function vigilarCambioDeDiaMX() {
+        diaSistemaMX = fechaHoyMX();
+        if (vigilanteDiaMX) return;
+        vigilanteDiaMX = setInterval(function() {
+          var nuevo = fechaHoyMX();
+          if (!diaSistemaMX || nuevo === diaSistemaMX) return;
+          var anterior = diaSistemaMX;
+          diaSistemaMX = nuevo;
+          ['fechaInicio', 'fechaPago', 'fechaEntrega', 'cxcFechaEmision', 'cxcFechaPago', 'ofFecha'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el && el.value === anterior) el.value = nuevo;
+          });
+          ['fechaPago', 'fechaEntrega'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el) el.min = nuevo;
+          });
+          var termino = document.getElementById('fechaTermino');
+          if (termino) {
+            var finAnt = fechaSoloDia(anterior); finAnt.setMonth(finAnt.getMonth() + 6);
+            if (termino.value === fechaISOLocal(finAnt)) {
+              var finNuevo = fechaSoloDia(nuevo); finNuevo.setMonth(finNuevo.getMonth() + 6);
+              termino.value = fechaISOLocal(finNuevo);
+            }
+          }
+        }, 60000);
+      }
       async function init() {
-        var hoy = new Date();
-        var fechaHoy = hoy.toISOString().split('T')[0];
+        var hoy = hoyMX();
+        var fechaHoy = fechaISOLocal(hoy);
         document.getElementById('fechaInicio').value = fechaHoy;
         var fechaFin = new Date(hoy);
         fechaFin.setMonth(fechaFin.getMonth() + 6);
-        document.getElementById('fechaTermino').value = fechaFin.toISOString().split('T')[0];
+        document.getElementById('fechaTermino').value = fechaISOLocal(fechaFin);
         document.getElementById('fechaPago').value = fechaHoy;
         document.getElementById('fechaEntrega').value = fechaHoy;
+        // El calendario de Crear OC no ofrece días anteriores a hoy.
+        document.getElementById('fechaPago').min = fechaHoy;
+        document.getElementById('fechaEntrega').min = fechaHoy;
 
         var cxcFechaEmision = document.getElementById('cxcFechaEmision');
         if (cxcFechaEmision) cxcFechaEmision.value = fechaHoy;
@@ -35926,6 +36133,7 @@
 
         var ofFecha = document.getElementById('ofFecha');
         if (ofFecha) ofFecha.value = fechaHoy;
+        vigilarCambioDeDiaMX();
         var cuerpoPartidasOF = document.getElementById('cuerpoPartidasOF');
         if (cuerpoPartidasOF && cuerpoPartidasOF.children.length === 0) {
           window.agregarFilaPartidaOF();
@@ -36082,7 +36290,7 @@
           departamento: document.getElementById('ofDepartamento').value.trim().toUpperCase(),
           empresa: document.getElementById('ofEmpresa').value.trim().toUpperCase(),
           folio: document.getElementById('ofFolio').value || 'PREVIA',
-          fecha: new Date().toISOString().slice(0, 10),
+          fecha: fechaHoyMX(),
           razonSocial: document.getElementById('ofRazonSocial').value.trim().toUpperCase(),
           rfc: document.getElementById('ofRFC').value.trim().toUpperCase(),
           cfdi: document.getElementById('ofCfdi').value,
@@ -36369,7 +36577,7 @@
 
         var nuevaOF = {
           folio: folio,
-          fecha: new Date().toISOString().slice(0, 10),
+          fecha: fechaHoyMX(),
           empresa: empresa,
           departamento: departamento,
           razon_social: razonSocial,
@@ -37454,19 +37662,28 @@
       function usuarioEligeMembrete(u) {
         return !!(u && (['Administrador', 'Director General', 'Finanzas', 'Contabilidad'].indexOf(u.rol) !== -1 || usuarioCreaOCTodasEmpresas(u)));
       }
-      function membreteFijoEmpresa(empresa) {
+      // Membrete fijo por empresa y, en Extingue, por departamento
+      // (18/12/2026: Inmobienes, ISCI, Servicios y Taller).
+      function membreteFijoEmpresa(empresa, departamento) {
         var e = normalizar(empresa);
+        var d = normalizar(departamento);
         if (e.indexOf('SUMINISERVICES') !== -1) return '11';   // SUMINISERVICES MEMBRETE
-        if (e.indexOf('EXTINGUE') !== -1) return '9';          // Membrete Dálmata
+        if (e.indexOf('INMOBIENES') !== -1 || e === 'ICE') return '12';   // Membrete Inmobienes
+        if (e.indexOf('SISTEMAS CONTRA INCENDIO') !== -1 || e === 'ISCI' || d === 'ISCI' || esDepartamentoISCI(d)) return '13';   // Membrete ISCI
+        if (e.indexOf('EXTINGUE') !== -1) {
+          if (d === 'SERVICIOS' || d === 'SERV') return '14';  // Membrete Extingue Servicios
+          if (d === 'TALLER' || d === 'TLLR') return '15';     // Membrete Extingue Taller
+          return '9';                                          // Membrete Dálmata
+        }
         return null;
       }
-      function membreteFijoParaOC(empresa) {
-        return usuarioEligeMembrete(actual) ? null : membreteFijoEmpresa(empresa);
+      function membreteFijoParaOC(empresa, departamento) {
+        return usuarioEligeMembrete(actual) ? null : membreteFijoEmpresa(empresa, departamento);
       }
-      function aplicarMembreteFijoOC(empresa) {
+      function aplicarMembreteFijoOC(empresa, departamento) {
         var sel = document.getElementById('formatoMembreteOC');
         if (!sel) return;
-        var fijo = membreteFijoParaOC(empresa);
+        var fijo = membreteFijoParaOC(empresa, departamento);
         if (fijo) {
           sel.value = fijo;
           sel.disabled = true;
@@ -37576,7 +37793,7 @@
           deptoInputSP.value = ed.depto;
           empresaInputSP.disabled = true; deptoInputSP.disabled = true;
           llenarSolicitantesOC(ed.empresa, ed.depto);
-          aplicarMembreteFijoOC(ed.empresa);
+          aplicarMembreteFijoOC(ed.empresa, ed.depto);
           window.actualizarContactoSolicitanteOC();
           return;
         }
@@ -37671,7 +37888,7 @@
         }
 
         if (typeof window.actualizarSelectsProyectoPartidas === 'function') window.actualizarSelectsProyectoPartidas();
-        aplicarMembreteFijoOC(proyecto.empresa);
+        aplicarMembreteFijoOC(proyecto.empresa, proyecto.departamento);
         window.actualizarContactoSolicitanteOC();
       };
 
@@ -38579,8 +38796,8 @@
             montototal: oc.montototal || 0,
             montomxn: oc.montomxn || 0,
             estado: oc.estado,
-            fechapago: oc.fechapago || new Date().toISOString(),
-            fechaentrega: oc.fechaentrega || new Date().toISOString(),
+            fechapago: oc.fechapago || null,
+            fechaentrega: oc.fechaentrega || null,
             responsable: oc.responsable || 'No definido',
             solicitante: oc.responsable || oc.nombresolicitante || 'No definido',
             formatomembrete: oc.formatomembrete || '1',
@@ -38996,7 +39213,14 @@
 
         var fechaPago = document.getElementById('fechaPago').value || null;
         var fechaEntrega = document.getElementById('fechaEntrega').value || null;
+        // Fecha de pago obligatoria y ninguna de las dos antes de hoy (hora
+        // del centro), igual que Reanudar y la Fecha del 2do. pago (18/12/2026).
+        var hoyCrearOC = fechaHoyMX();
+        var hoyCrearOCTxt = fechaSoloDia(hoyCrearOC).toLocaleDateString('es-MX');
+        if (!fechaPago) { mostrarError('Captura la Fecha de pago.'); return null; }
+        if (fechaPago < hoyCrearOC) { mostrarError('La Fecha de pago no puede ser anterior a hoy (' + hoyCrearOCTxt + ').'); return null; }
         if (!fechaEntrega) { mostrarError('Captura la Fecha de entrega.'); return null; }
+        if (fechaEntrega < hoyCrearOC) { mostrarError('La Fecha de entrega no puede ser anterior a hoy (' + hoyCrearOCTxt + ').'); return null; }
 
         var condicionPagoSeleccionada = (document.getElementById('condicionesComercialesOC') ? document.getElementById('condicionesComercialesOC').value : '');
         // Método de pago, Régimen fiscal y Condiciones comerciales son obligatorios.
@@ -39057,7 +39281,7 @@
           fechaentrega: fechaEntrega,
           responsable: responsable,
           solicitante: responsable,
-          formatomembrete: membreteFijoParaOC(proyecto.empresa) || (document.getElementById('formatoMembreteOC') ? document.getElementById('formatoMembreteOC').value : '1'),
+          formatomembrete: membreteFijoParaOC(proyecto.empresa, proyecto.departamento) || (document.getElementById('formatoMembreteOC') ? document.getElementById('formatoMembreteOC').value : '1'),
           sin_proyecto: sinProyectoOC,
           condicionpago: condicionPagoSeleccionada,
           fechapago2: fechaPago2,
@@ -39461,8 +39685,8 @@
             montototal: oc.montototal || 0,
             montomxn: oc.montomxn || 0,
             estado: oc.estado,
-            fechapago: oc.fechapago || new Date().toISOString(),
-            fechaentrega: oc.fechaentrega || new Date().toISOString(),
+            fechapago: oc.fechapago || null,
+            fechaentrega: oc.fechaentrega || null,
             responsable: oc.responsable || 'No definido',
             solicitante: oc.responsable || oc.nombresolicitante || 'No definido',
             formatomembrete: oc.formatomembrete || '1',
@@ -39640,7 +39864,7 @@
           var configPrecarga = FORMATOS_MEMBRETE_OC[formatoElegido] || FORMATOS_MEMBRETE_OC['1'];
           if (configPrecarga && configPrecarga.superior) obtenerImagenComoDataURL(configPrecarga.superior.url);
           if (configPrecarga && configPrecarga.inferior) obtenerImagenComoDataURL(configPrecarga.inferior.url);
-          if (formatoElegido !== '7' && formatoElegido !== '8' && formatoElegido !== '9' && formatoElegido !== '10' && formatoElegido !== '11') {
+          if (!formatoMembreteSinLogo(formatoElegido)) {
             var logoInfoPrecarga = getLogoPorDepartamento(datos.empresa, datos.departamento);
             obtenerImagenComoDataURL((logoInfoPrecarga && logoInfoPrecarga.url) || 'https://raw.githubusercontent.com/msaa0018-blip/GRUPO/main/LOGO%20EXTINGUE%20TRANSPARENTE.png');
           }
@@ -39675,7 +39899,7 @@
         // Los formatos 7, 8, 9 (Membrete Dálmata) y 10 (Membrete Formal)
         // no llevan logo de empresa/departamento superpuesto: solo la(s)
         // imagen(es) de membrete de ese formato.
-        if (formatoElegido !== '7' && formatoElegido !== '8' && formatoElegido !== '9' && formatoElegido !== '10' && formatoElegido !== '11') {
+        if (!formatoMembreteSinLogo(formatoElegido)) {
         try {
           var imgData = await obtenerImagenComoDataURL(logoUrl);
           if (imgData) {
@@ -39837,9 +40061,9 @@
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8.5);
         doc.setTextColor(colorTexto[0], colorTexto[1], colorTexto[2]);
-        var momentoElaboracion = (ocExistente && ocExistente.fechacreacion) ? new Date(ocExistente.fechacreacion)
-          : (datos.fechacreacion ? new Date(datos.fechacreacion) : new Date());
-        if (isNaN(momentoElaboracion.getTime())) momentoElaboracion = new Date();
+        var momentoElaboracion = (ocExistente && ocExistente.fechacreacion) ? aHoraMX(ocExistente.fechacreacion)
+          : (datos.fechacreacion ? aHoraMX(datos.fechacreacion) : ahoraMX());
+        if (isNaN(momentoElaboracion.getTime())) momentoElaboracion = ahoraMX();
         // Fecha D/M/AAAA fija (no depende del idioma del navegador); el pie
         // de página usa exactamente este mismo texto y la misma hora.
         var fechaElaboracionHeader = momentoElaboracion.getDate() + '/' + (momentoElaboracion.getMonth() + 1) + '/' + momentoElaboracion.getFullYear();
@@ -40687,25 +40911,25 @@
         if (ocExistente) {
           if (ocExistente.nombresolicitante) {
             solicitanteNombre = ocExistente.nombresolicitante;
-            fechaSolicitante = ocExistente.fechaaprobacionsolicitante ? new Date(ocExistente.fechaaprobacionsolicitante).toLocaleString() : 'Pendiente';
+            fechaSolicitante = ocExistente.fechaaprobacionsolicitante ? aHoraMX(ocExistente.fechaaprobacionsolicitante).toLocaleString() : 'Pendiente';
           }
           if (ocExistente.nombrejefe) {
             jefeNombre = ocExistente.nombrejefe;
-            fechaJefe = ocExistente.fechaaprobacionjefe ? new Date(ocExistente.fechaaprobacionjefe).toLocaleString() : 'Pendiente';
+            fechaJefe = ocExistente.fechaaprobacionjefe ? aHoraMX(ocExistente.fechaaprobacionjefe).toLocaleString() : 'Pendiente';
           }
           if (ocExistente.nombredirector) {
             directorNombre = ocExistente.nombredirector;
-            fechaDirector = ocExistente.fechaaprobaciondirector ? new Date(ocExistente.fechaaprobaciondirector).toLocaleString() : 'Pendiente';
+            fechaDirector = ocExistente.fechaaprobaciondirector ? aHoraMX(ocExistente.fechaaprobaciondirector).toLocaleString() : 'Pendiente';
           }
           if (ocExistente.estado === 'AUTORIZADA' || ocExistente.estado === 'CONCLUIDA') {
             if (ocExistente.fechaaprobacionsolicitante) {
-              fechaSolicitante = new Date(ocExistente.fechaaprobacionsolicitante).toLocaleString();
+              fechaSolicitante = aHoraMX(ocExistente.fechaaprobacionsolicitante).toLocaleString();
             }
             if (ocExistente.fechaaprobacionjefe) {
-              fechaJefe = new Date(ocExistente.fechaaprobacionjefe).toLocaleString();
+              fechaJefe = aHoraMX(ocExistente.fechaaprobacionjefe).toLocaleString();
             }
             if (ocExistente.fechaaprobaciondirector) {
-              fechaDirector = new Date(ocExistente.fechaaprobaciondirector).toLocaleString();
+              fechaDirector = aHoraMX(ocExistente.fechaaprobaciondirector).toLocaleString();
             }
           }
         }
@@ -40909,7 +41133,7 @@
           }
           var doc = await generarPDFReporteCXF(ofsVisibles);
           reportePreviewPDF = doc;
-          reportePreviewNombre = 'Reporte_CXF_' + new Date().toISOString().split('T')[0] + '.pdf';
+          reportePreviewNombre = 'Reporte_CXF_' + fechaHoyMX() + '.pdf';
           document.getElementById('cxpPreviewModal').classList.add('active');
           await renderizarPDFEnContenedor('cxpPreviewFrame', doc);
         } catch (error) {
@@ -40996,7 +41220,7 @@
           deptoAbrev = 'TODOS';
         }
 
-        var hoy = new Date();
+        var hoy = ahoraMX();
         var fechaStr = String(hoy.getFullYear()).slice(2) + String(hoy.getMonth() + 1).padStart(2, '0') + String(hoy.getDate()).padStart(2, '0');
         return (empresaAbrev || 'TODAS') + '-' + (deptoAbrev || 'TODOS') + '-' + tipo + '-' + fechaStr;
       }
@@ -41011,7 +41235,7 @@
       var MARGEN_INFERIOR_REPORTE = ALTURA_PIE_REPORTE + 16;
 
       function fechaAAMMDD() {
-        var h = new Date();
+        var h = ahoraMX();   // hora del centro (18/12/2026)
         return String(h.getFullYear()).slice(2) + String(h.getMonth() + 1).padStart(2, '0') + String(h.getDate()).padStart(2, '0');
       }
 
@@ -41020,7 +41244,7 @@
         var pageHeight = doc.internal.pageSize.getHeight();
         var margin = MARGEN_REPORTE_PT;
         var pieY = pageHeight - ALTURA_PIE_REPORTE;
-        var ahora = new Date();
+        var ahora = ahoraMX();
         var fechaCorta = String(ahora.getDate()).padStart(2, '0') + '/' + String(ahora.getMonth() + 1).padStart(2, '0') + '/' + String(ahora.getFullYear()).slice(-2);
         var horas24 = ahora.getHours();
         var ampm = horas24 >= 12 ? 'p.m.' : 'a.m.';
@@ -41063,7 +41287,7 @@
         doc.setFontSize(9);
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(100, 100, 100);
-        doc.text('Generado: ' + new Date().toLocaleString(), pageWidth / 2, y, { align: 'center' });
+        doc.text('Generado: ' + ahoraMX().toLocaleString(), pageWidth / 2, y, { align: 'center' });
         y += 14;
         // Refleja en el PDF los estados seleccionados en la ventana modal
         // de filtro (#cxpFiltroEstadosModal) al momento de imprimir.
@@ -41204,7 +41428,7 @@
         doc.setFontSize(9);
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(100, 100, 100);
-        doc.text('Generado: ' + new Date().toLocaleString(), pageWidth / 2, y, { align: 'center' });
+        doc.text('Generado: ' + ahoraMX().toLocaleString(), pageWidth / 2, y, { align: 'center' });
         y += 14;
         // Refleja en el PDF los estados seleccionados en la ventana modal
         // de filtro (#cxcFiltroEstadosModal) al momento de imprimir.
@@ -41241,7 +41465,7 @@
           var esUSD = c.moneda === 'USD';
           return [
             c.cliente, c.oc_contrato, c.concepto, c.folio_factura,
-            new Date(c.fecha_emision).toLocaleDateString(), new Date(c.fecha_pago).toLocaleDateString(),
+            fechaSoloDia(c.fecha_emision).toLocaleDateString(), fechaSoloDia(c.fecha_pago).toLocaleDateString(),
             !esUSD ? formatoMoneda(c.importe, 'MXN') : '—',
             esUSD ? formatearNumeroMexico(c.importe, true) : '—',
             estadoRealCXC(c)
@@ -41277,7 +41501,7 @@
         doc.setFontSize(9);
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(100, 100, 100);
-        doc.text('Generado: ' + new Date().toLocaleString(), pageWidth / 2, y, { align: 'center' });
+        doc.text('Generado: ' + ahoraMX().toLocaleString(), pageWidth / 2, y, { align: 'center' });
         y += 20;
         doc.setTextColor(0, 0, 0);
 
@@ -41643,18 +41867,22 @@
       // fijo de su empresa; si son de varias empresas, el más usado en esas
       // OC; si no, el de la empresa del usuario o el Dálmata).
       function formatoMembreteListadoOC(lista) {
-        var empresas = {}, formatos = {};
+        var empresas = {}, formatos = {}, fijos = {};
         (lista || []).forEach(function(o) {
-          var e = normalizar(grupoDeptoOC(o).empresa);
+          var g = grupoDeptoOC(o);
+          var e = normalizar(g.empresa);
           if (e) empresas[e] = true;
+          var f = membreteFijoEmpresa(g.empresa, g.departamento);
+          if (f) fijos[f] = true;
           if (o.formatomembrete) formatos[o.formatomembrete] = (formatos[o.formatomembrete] || 0) + 1;
         });
         var emps = Object.keys(empresas);
-        if (emps.length === 1 && membreteFijoEmpresa(emps[0])) return membreteFijoEmpresa(emps[0]);
+        var listaFijos = Object.keys(fijos);
+        if (emps.length === 1 && listaFijos.length === 1) return listaFijos[0];
         var masUsado = Object.keys(formatos).sort(function(a, b) { return formatos[b] - formatos[a]; })[0];
         if (masUsado && FORMATOS_MEMBRETE_OC[masUsado]) return masUsado;
         var def = actual ? obtenerEmpresaDeptoDefault(actual) : null;
-        return (def && membreteFijoEmpresa(def.empresa)) || '9';
+        return (def && membreteFijoEmpresa(def.empresa, def.depto || def.departamento)) || '9';
       }
 
       // Listado de OC del periodo con la misma configuración que los
@@ -41697,7 +41925,7 @@
         doc.setTextColor(texto[0], texto[1], texto[2]);
         var lineaDepto = doc.splitTextToSize((res.textoDepto || '') + '  |  Periodo: ' + textoPeriodo, anchoUtil - 120)[0];
         doc.text(lineaDepto, margin + 14, y + 30);
-        var ahora = new Date();
+        var ahora = ahoraMX();
         doc.setFontSize(7.5);
         doc.setTextColor(100, 100, 100);
         doc.text('Generó: ' + ((actual && actual.usuario) || '') + ' · ' + ahora.toLocaleDateString('es-MX') + ' ' + ahora.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }), margin + anchoUtil - 10, y + 15, { align: 'right' });
@@ -41918,8 +42146,7 @@
         return actual ? String(actual.u || actual.usuario || '').toUpperCase() : '';
       }
       function rastreoHoyISO() {
-        var d = new Date();
-        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        return fechaHoyMX();   // hora del centro (18/12/2026)
       }
       function rastreoDia(v) { return String(v || '').slice(0, 10); }
       function rastreoFechaCorta(v) {
@@ -43030,8 +43257,7 @@
       function osRed(n) { return Math.round(osNum(n) * 10000) / 10000; }
       function osFmt(n) { var v = osRed(n); return v.toLocaleString('es-MX', { maximumFractionDigits: 4 }); }
       function osHoyISO() {
-        var d = new Date();
-        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        return fechaHoyMX();   // hora del centro (17/12/2026)
       }
       function osFechaCorta(v) {
         var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''));
@@ -43039,7 +43265,7 @@
       }
       function osFechaHora(v) {
         if (!v) return '—';
-        var d = new Date(v);
+        var d = aHoraMX(v);
         if (isNaN(d.getTime())) return '—';
         return d.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' +
           d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false });
