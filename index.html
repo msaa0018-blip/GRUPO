@@ -7942,7 +7942,18 @@
             <label for="modalBiometriaDispositivo" style="font-weight:500;flex:0.3;min-width:100px;">Dispositivo:</label>
             <input id="modalBiometriaDispositivo" maxlength="80" style="flex:1.5;" placeholder="Ej. CELULAR DE TRABAJO">
           </div>
-          <p class="text-muted" style="margin:4px 0 0;font-size:12px;">ℹ️ Así lo verá el Administrador al aprobarlo. En una computadora sin lector de huella ni Windows Hello, el navegador muestra un QR para confirmar con tu celular (la computadora necesita Bluetooth).</p>
+          <p class="text-muted" style="margin:4px 0 0;font-size:12px;">ℹ️ Así lo verá el Administrador al aprobarlo.</p>
+        </div>
+        <!-- 21/12/2026: en una computadora (Windows o Mac) se elige dónde guardar
+             la llave: en la computadora (huella de Windows Hello o Touch ID) o en
+             el celular con el código QR (la computadora necesita Bluetooth). -->
+        <div id="bioDondeGuardar" class="hidden" style="margin-top:12px;">
+          <p style="margin:0 0 8px;font-weight:500;">¿Dónde guardar tu huella o rostro?</p>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <button id="btnBioEnComputadora" type="button" class="success" style="width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" onclick="window.confirmarRegistroBiometria('computadora')" disabled>💻 En esta computadora</button>
+            <button id="btnBioEnCelular" type="button" style="width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" onclick="window.confirmarRegistroBiometria('celular')" disabled>📱 En mi celular (código QR)</button>
+          </div>
+          <p id="bioDondeNota" class="text-muted" style="margin:6px 0 0;font-size:12px;"></p>
         </div>
         <div id="modalBiometriaMsg"></div>
         <div style="display:flex;gap:10px;margin-top:12px;">
@@ -18825,8 +18836,10 @@
           if (productosRevertir) await revertirEntradaInventarioOC(oc, productosRevertir, 'Reversión de inventario: pago eliminado por el Administrador');
           for (var u = 0; u < urlsBorrar.length; u++) await borrarArchivoStorageAdmin(urlsBorrar[u]);
           await despuesDeCambioDocumentosAdmin(oc, textoBitacora + (reabre ? ' La OC regresa de CONCLUIDA a AUTORIZADA.' : '') + ' Motivo: ' + justificacion);
+          // Queda saldo: si el pago ya toca, CCHF recibe el aviso ahora (21/12/2026).
+          var avisoElim = quedaPagada ? null : await avisarPagoOCAhoraCCHF(oc.id, 'pago eliminado por el Administrador', false);
           alert('✅ Pago eliminado.' + (quedaPagada ? '' : ' La OC ' + (oc.codigo || oc.id) + ' queda pendiente de pago (' + textoMontosPagoParcialOC(oc) + ').') +
-            (reabre ? '\n🔓 La OC regresó a AUTORIZADA.' : '') + (productosRevertir ? '\n📦 Se restaron del inventario los productos de la OC.' : ''));
+            (reabre ? '\n🔓 La OC regresó a AUTORIZADA.' : '') + (productosRevertir ? '\n📦 Se restaron del inventario los productos de la OC.' : '') + lineaAvisoPagoAhoraCCHF(avisoElim));
         } catch (e) {
           console.error('Eliminar pago:', e);
           alert('❌ No se pudo eliminar el pago: ' + (e && e.message ? e.message : e));
@@ -23404,6 +23417,9 @@
 
           // OC pagada en su totalidad: 👍 al aviso que recibió CCHF.
           if (liquida) await reaccionarMensajePagoCCHF(oc, '👍');
+          // Queda saldo y el siguiente pago ya toca (hoy o antes): CCHF recibe
+          // la solicitud del pago restante en este momento (21/12/2026).
+          else await avisarPagoOCAhoraCCHF(oc.id, 'pago registrado, queda saldo', false);
 
           indexComprobantePagoPendiente = null;
           comprobantePagoArchivoPendiente = null;
@@ -24489,6 +24505,7 @@
           if (fPago1 && nueva < fPago1) { mostrar('La fecha del 2do. pago no puede ser anterior a la fecha de pago (1er. pago): ' + fechaDMAFechaPago2(fPago1) + '.'); return; }
           if (nueva === anterior) { mostrar('Es la misma fecha que ya tiene la OC.'); return; }
           var numPagos = pagosRegistradosOC(fresca).length;
+          var fechaObjAntesP2 = fechaObjetivoPagoOC(fresca);
           var updates = { fechapago2: nueva };
           // Con el pago 1 registrado, el siguiente pago es esta fecha.
           if (numPagos === 1) updates.fecha_siguiente_pago = nueva;
@@ -24500,10 +24517,19 @@
           if ('pdf_oc_url' in updates) setTimeout(asegurarPDFsOCPorPagar, 3000);
           var total = Number(fresca.montototal) || 0;
           await registrarBitacoraOC(oc, 'MODIFICADA', total, total, justificacion + ' [FECHA 2DO. PAGO: ' + (anterior ? fechaDMAFechaPago2(anterior) : 'SIN FECHA') + ' -> ' + fechaDMAFechaPago2(nueva) + ']');
+          // Con el pago 1 registrado y el pago 2 para hoy: CCHF recibe la
+          // solicitud en este momento (21/12/2026).
+          var fechaObjDespuesP2 = fechaObjetivoPagoOC(Object.assign({}, fresca, updates));
+          var avisoP2 = null;
+          if (fresca.estado === 'AUTORIZADA' && numPagos === 1) {
+            avisoP2 = (fechaObjDespuesP2 && fechaObjDespuesP2 <= hoy && fechaObjDespuesP2 !== fechaObjAntesP2)
+              ? await avisarPagoOCAhoraCCHF(oc.id, 'fecha del 2do. pago cambiada a hoy', true)
+              : { programado: fechaObjDespuesP2 > hoy ? fechaObjDespuesP2 : '' };
+          }
           window.cerrarFechaPago2OC();
           render();
           alert('✅ Fecha del 2do. pago de ' + (oc.codigo || ('la OC ' + oc.id)) + ': ' + fechaDMAFechaPago2(nueva) + (anterior ? ' (antes ' + fechaDMAFechaPago2(anterior) + ')' : '') + '.' +
-            (numPagos === 1 ? '\n\nEse día CCHF recibe el aviso por Telegram para pagar el pago 2.' : '') + '\n\nQuedó registrado en la bitácora de la OC.');
+            (avisoP2 ? lineaAvisoPagoAhoraCCHF(avisoP2) : '') + '\n\nQuedó registrado en la bitácora de la OC.');
         } catch (e) {
           console.error('No se pudo cambiar la fecha del 2do. pago:', e);
           mostrar('No se pudo guardar: ' + (e && e.message ? e.message : e));
@@ -24537,38 +24563,92 @@
             var oc = ocs[i];
             if (oc.aviso_pago_programado_en && new Date(oc.aviso_pago_programado_en).getTime() >= inicioHoy) continue;
             if (!(await tomarAvisoDiarioOC(oc, 'aviso_pago_programado_en'))) continue;
-            var m = montosPagoOC(oc);
-            var fechaObj = fechaObjetivoPagoOC(oc);
-            var diasAtraso = fechaObj ? diasDesdeFecha(fechaObj) : 0;
-            var esParcial = m.pagado > 0;
-            // Dos pagos (07/12/2026): un mensaje con los dos pagos mientras no
-            // haya pagos; con el 1er. pago, el del pago 2 desde su fecha.
-            var dosPagosDia = porcentajesDosPagosOC(oc.condicionpago);
-            var textosPorPago = dosPagosDia ? textosAvisoPorPagoOC(oc, m, dosPagosDia, await urlPDFOCParaAviso(oc, false)) : null;
-            if (textosPorPago) {
-              await enviarTelegramAChat(chatId, textosPorPago[0], USUARIO_PAGOS_OC, 'OC por pagar ' + (oc.codigo || oc.id) + (esParcial ? ' (pago 2 de 2)' : ''));
-              continue;
-            }
-            var texto =
-              (esParcial ? '⏰ <b>PAGO PROGRAMADO — PARCIALIDAD PENDIENTE</b>\n\n' : '⏰ <b>OC POR PAGAR — FECHA DE PAGO ' + (diasAtraso > 0 ? 'VENCIDA' : 'HOY') + '</b>\n\n') +
-              lineasDatosOCTelegram(oc) +
-              '💲 <b>Pendiente por pagar:</b> ' + esc(formatoMoneda(m.pendiente, m.moneda) + ' ' + m.moneda) + '\n' +
-              (esParcial ? '📊 <b>Pagado:</b> ' + esc(formatoMoneda(m.pagado, m.moneda) + ' de ' + formatoMoneda(m.total, m.moneda)) + '\n' : '') +
-              // Condiciones comerciales y fecha de pago de la OC (04/12/2026).
-              '💳 <b>Condición:</b> ' + esc(oc.condicionpago || '—') + '\n' +
-              (esParcial ? '📅 <b>Fecha de pago:</b> ' + esc(oc.fechapago ? fechaCortaTelegram(oc.fechapago) : '—') + '\n' : '') +
-              '📅 <b>' + (esParcial ? 'Fecha programada' : 'Fecha de pago') + ':</b> ' +
-              esc(fechaObj ? fechaCortaTelegram(fechaObj) + (diasAtraso > 0 ? ' (hace ' + textoDias(diasAtraso) + ')' : ' (hoy)') : '—') + '\n\n' +
-              'Este aviso se repite cada día mientras la OC siga sin pagarse.\n' +
-              lineaPDFOCTelegram(await urlPDFOCParaAviso(oc, false)) +
-              '👉 Subir comprobante de pago:\n' + esc(linkPagoOC(oc));
-            await enviarTelegramAChat(chatId, texto, USUARIO_PAGOS_OC, 'OC por pagar ' + (oc.codigo || oc.id));
+            var aviso = await textoAvisoPagoProgramadoCCHF(oc);
+            await enviarTelegramAChat(chatId, aviso.texto, USUARIO_PAGOS_OC, aviso.descripcion);
           }
         } catch (e) {
           console.warn('No se pudieron revisar las OC por pagar:', e);
         } finally {
           revisandoPagosPendientesCCHF = false;
         }
+      }
+      // Texto del aviso a CCHF de una OC por pagar (el del aviso diario).
+      async function textoAvisoPagoProgramadoCCHF(oc) {
+        var esc = escaparHTMLTelegram;
+        var m = montosPagoOC(oc);
+        var fechaObj = fechaObjetivoPagoOC(oc);
+        var diasAtraso = fechaObj ? diasDesdeFecha(fechaObj) : 0;
+        var esParcial = m.pagado > 0;
+        // Dos pagos (07/12/2026): un mensaje con los dos pagos mientras no
+        // haya pagos; con el 1er. pago, el del pago 2 desde su fecha.
+        var dosPagosDia = porcentajesDosPagosOC(oc.condicionpago);
+        var textosPorPago = dosPagosDia ? textosAvisoPorPagoOC(oc, m, dosPagosDia, await urlPDFOCParaAviso(oc, false)) : null;
+        if (textosPorPago) {
+          return { texto: textosPorPago[0], descripcion: 'OC por pagar ' + (oc.codigo || oc.id) + (esParcial ? ' (pago 2 de 2)' : '') };
+        }
+        var texto =
+          (esParcial ? '⏰ <b>PAGO PROGRAMADO — PARCIALIDAD PENDIENTE</b>\n\n' : '⏰ <b>OC POR PAGAR — FECHA DE PAGO ' + (diasAtraso > 0 ? 'VENCIDA' : 'HOY') + '</b>\n\n') +
+          lineasDatosOCTelegram(oc) +
+          '💲 <b>Pendiente por pagar:</b> ' + esc(formatoMoneda(m.pendiente, m.moneda) + ' ' + m.moneda) + '\n' +
+          (esParcial ? '📊 <b>Pagado:</b> ' + esc(formatoMoneda(m.pagado, m.moneda) + ' de ' + formatoMoneda(m.total, m.moneda)) + '\n' : '') +
+          // Condiciones comerciales y fecha de pago de la OC (04/12/2026).
+          '💳 <b>Condición:</b> ' + esc(oc.condicionpago || '—') + '\n' +
+          (esParcial ? '📅 <b>Fecha de pago:</b> ' + esc(oc.fechapago ? fechaCortaTelegram(oc.fechapago) : '—') + '\n' : '') +
+          '📅 <b>' + (esParcial ? 'Fecha programada' : 'Fecha de pago') + ':</b> ' +
+          esc(fechaObj ? fechaCortaTelegram(fechaObj) + (diasAtraso > 0 ? ' (hace ' + textoDias(diasAtraso) + ')' : ' (hoy)') : '—') + '\n\n' +
+          'Este aviso se repite cada día mientras la OC siga sin pagarse.\n' +
+          lineaPDFOCTelegram(await urlPDFOCParaAviso(oc, false)) +
+          '👉 Subir comprobante de pago:\n' + esc(linkPagoOC(oc));
+        return { texto: texto, descripcion: 'OC por pagar ' + (oc.codigo || oc.id) };
+      }
+      // ===== SOLICITUD DE PAGO A CCHF EL MISMO DÍA (21/12/2026) =====
+      // Cuando a una OC ya autorizada se le solicita un pago (se registró un
+      // pago y el siguiente ya toca, se cambió la fecha de pago o la del 2do.
+      // pago a hoy, la OC regresó a pendiente de pago o se eliminó un pago),
+      // CCHF recibe el aviso por Telegram en ese momento, a cualquier hora, sin
+      // esperar al día siguiente ni a la revisión de las 9:00 o de cada 30
+      // minutos. Si el pago es de una fecha futura, el aviso sale ese día
+      // (revisión del servidor a las 9:00 y de la página desde las 8:00).
+      // forzar: se envía aunque CCHF ya haya recibido hoy el aviso de esa OC
+      // (cambió el pago que se solicita); sin forzar, solo si hoy no se ha
+      // enviado (la acción ya dejó la marca del día en blanco).
+      async function avisarPagoOCAhoraCCHF(ocId, motivo, forzar) {
+        try {
+          var lectura = await supabase.from('ordenes').select('*').eq('id', ocId).single();
+          if (lectura.error || !lectura.data) return { enviado: false, error: 'no se pudo leer la OC' };
+          var oc = lectura.data;
+          if (oc.estado !== 'AUTORIZADA' || oc.estadopago === 'PAGADA' || oc.pausada) return { enviado: false };
+          var m = montosPagoOC(oc);
+          if (!(m.pendiente > 0.005)) return { enviado: false };
+          var fechaObj = fechaObjetivoPagoOC(oc);
+          if (fechaObj && fechaObj > fechaHoyLocalISO()) return { enviado: false, programado: fechaObj };
+          if (!('aviso_pago_programado_en' in oc)) return { enviado: false, error: 'falta la columna aviso_pago_programado_en' };
+          var chatId = await obtenerTelegramChatIdUsuario(USUARIO_PAGOS_OC);
+          if (!chatId) return { enviado: false, error: USUARIO_PAGOS_OC + ' no tiene Telegram registrado' };
+          // Marca del día: así la revisión de la página y la del servidor no
+          // lo repiten hoy.
+          if (forzar) {
+            var marca = await supabase.from('ordenes').update({ aviso_pago_programado_en: new Date().toISOString() }).eq('id', oc.id);
+            if (marca.error) return { enviado: false, error: marca.error.message || String(marca.error) };
+          } else if (!(await tomarAvisoDiarioOC(oc, 'aviso_pago_programado_en'))) {
+            return { enviado: false, yaEnviado: true };
+          }
+          var aviso = await textoAvisoPagoProgramadoCCHF(oc);
+          var ok = await enviarTelegramAChat(chatId, aviso.texto, USUARIO_PAGOS_OC, aviso.descripcion);
+          console.log('Solicitud de pago a ' + USUARIO_PAGOS_OC + ' (' + (motivo || '') + '):', ok ? 'enviada' : 'en cola de reenvío');
+          return { enviado: true, enCola: !ok };
+        } catch (e) {
+          console.warn('No se pudo avisar a ' + USUARIO_PAGOS_OC + ' del pago de la OC:', e);
+          return { enviado: false, error: e && e.message ? e.message : String(e) };
+        }
+      }
+      function lineaAvisoPagoAhoraCCHF(r) {
+        if (!r) return '';
+        if (r.enviado) return '\n\n📨 Se avisó a ' + USUARIO_PAGOS_OC + ' por Telegram para que haga el pago hoy' + (r.enCola ? ' (Telegram no respondió: se reenvía solo).' : '.');
+        if (r.programado) return '\n\n📅 ' + USUARIO_PAGOS_OC + ' recibe el aviso por Telegram el ' + fechaCortaTelegram(r.programado) + ', fecha del pago.';
+        if (r.yaEnviado) return '\n\n📨 ' + USUARIO_PAGOS_OC + ' ya recibió hoy el aviso de pago de esta OC.';
+        if (r.error) return '\n\n⚠️ No se pudo avisar a ' + USUARIO_PAGOS_OC + ': ' + r.error + '.';
+        return '';
       }
 
       // ===== REPORTES DEL 25 Y DEL 29 A LOS JEFES (09/11/2026) =====
@@ -26407,7 +26487,9 @@
 
         render();
         if (typeof actualizarTotalesMenuPrincipal === 'function') actualizarTotalesMenuPrincipal();
-        alert('⏳ Pago eliminado. La OC ' + (oc.codigo || oc.id) + ' vuelve a quedar pendiente de pago.');
+        // La OC vuelve a pedir su pago: si ya toca, CCHF recibe el aviso ahora (21/12/2026).
+        var avisoPendiente = await avisarPagoOCAhoraCCHF(oc.id, 'pago regresado a pendiente', false);
+        alert('⏳ Pago eliminado. La OC ' + (oc.codigo || oc.id) + ' vuelve a quedar pendiente de pago.' + lineaAvisoPagoAhoraCCHF(avisoPendiente));
       };
 
       window.eliminarOC = async function(index) {
@@ -34364,6 +34446,8 @@
         var fechaPago2AnteriorOC = oc.fechapago2 ? String(oc.fechapago2).slice(0, 10) : null;
         var fechaPago2GuardarOC = dosPagosEditada ? (nuevaFechaPago2OC || null) : null;
         var cambioFechaPago2OC = fechaPago2GuardarOC !== fechaPago2AnteriorOC;
+        // Pago que se le pide a CCHF antes del cambio (21/12/2026).
+        var fechaObjAntesEdicionOC = fechaObjetivoPagoOC(oc);
         // Uso de CFDI (solo Administrador): solo se guarda si cambió.
         var selectUsoCFDIGuardarOC = document.getElementById('editarUsoCFDIOC');
         var usoCFDIAnteriorOC = String(oc.usocfdi || '').trim();
@@ -34571,6 +34655,19 @@
           if (cambioNotasOC) oc.motivo = nuevasNotasOC || null;
           if (cambioUsoCFDIOC) oc.usocfdi = updates.usocfdi;
 
+          // OC autorizada cuyo pago ahora toca hoy (cambió la fecha de pago, la
+          // del 2do. pago o las condiciones): CCHF recibe la solicitud en este
+          // momento (21/12/2026).
+          var lineaAvisoPagoEdicion = '';
+          if (!regresaDirectorOC && oc.estado === 'AUTORIZADA' && (cambioFechaPagoOC || cambioFechaPago2OC || cambioCondicionOC)) {
+            var fechaObjDespuesEdicionOC = fechaObjetivoPagoOC(oc);
+            if (fechaObjDespuesEdicionOC && fechaObjDespuesEdicionOC !== fechaObjAntesEdicionOC) {
+              lineaAvisoPagoEdicion = fechaObjDespuesEdicionOC <= fechaHoyLocalISO()
+                ? lineaAvisoPagoAhoraCCHF(await avisarPagoOCAhoraCCHF(oc.id, 'fecha de pago cambiada en Editar OC', true))
+                : (montosPagoOC(oc).pendiente > 0.005 && !oc.pausada ? lineaAvisoPagoAhoraCCHF({ programado: fechaObjDespuesEdicionOC }) : '');
+            }
+          }
+
           // Aviso al Director cuando la OC regresa a PENDIENTE DIRECTOR.
           var lineaRegresoDirector = '';
           if (regresaDirectorOC) {
@@ -34585,7 +34682,7 @@
           window.cerrarEditarProductosOC();
           render();
           alert('✅ OC actualizada' + (proyectoCambioOC ? ' — proyecto: ' + proyectoCambioOC.nombre : '') + (aSinProyectoOC ? ' — sin proyecto: ' + aSinProyectoOC.nombre : '') +
-            ((proyectoCambioOC || aSinProyectoOC) && updates.codigo ? ' (nuevo folio: ' + updates.codigo + ')' : '') + (cambioFechaPagoOC ? ' (nueva fecha de pago: ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ')' : '') + (cambioFechaPago2OC && fechaPago2GuardarOC ? ' (fecha del 2do. pago: ' + fechaCortaTelegram(fechaPago2GuardarOC) + ')' : '') + (cambioUsoCFDIOC ? ' (uso de CFDI: ' + (nuevoUsoCFDIOC || 'sin uso de CFDI') + ')' : '') + (cambioNotasOC ? (nuevasNotasOC ? ' — notas guardadas' : ' — notas eliminadas') : '') + (inventarioAjustado ? ' e inventario ajustado automáticamente.' : '.') + lineaRegresoDirector);
+            ((proyectoCambioOC || aSinProyectoOC) && updates.codigo ? ' (nuevo folio: ' + updates.codigo + ')' : '') + (cambioFechaPagoOC ? ' (nueva fecha de pago: ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ')' : '') + (cambioFechaPago2OC && fechaPago2GuardarOC ? ' (fecha del 2do. pago: ' + fechaCortaTelegram(fechaPago2GuardarOC) + ')' : '') + (cambioUsoCFDIOC ? ' (uso de CFDI: ' + (nuevoUsoCFDIOC || 'sin uso de CFDI') + ')' : '') + (cambioNotasOC ? (nuevasNotasOC ? ' — notas guardadas' : ' — notas eliminadas') : '') + (inventarioAjustado ? ' e inventario ajustado automáticamente.' : '.') + lineaRegresoDirector + lineaAvisoPagoEdicion);
         } catch (e) {
           console.error('Error guardando edición de productos de la OC:', e);
           if (msg) msg.innerHTML = '<div class="alert">❌ No se pudo guardar: ' + escapeHTML(e.message) + '</div>';
@@ -35020,6 +35117,41 @@
         for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
         return u;
       }
+      // Computadora (Windows, Mac o Linux): no celular ni tableta (el iPad se
+      // presenta como Mac, pero con pantalla táctil).
+      function esComputadoraBio() {
+        var ua = navigator.userAgent || '';
+        if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return false;
+        if (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1) return false;
+        return /Windows|Macintosh|Mac OS X|Linux|CrOS/.test(ua);
+      }
+      function esMacBio() {
+        return /Macintosh|Mac OS X/.test(navigator.userAgent || '') && esComputadoraBio();
+      }
+      function esWindowsBio() {
+        return /Windows/.test(navigator.userAgent || '') && esComputadoraBio();
+      }
+      function textoBotonComputadoraBio() {
+        return esMacBio() ? '💻 En esta Mac (Touch ID)' : esWindowsBio() ? '💻 En esta computadora (Windows Hello)' : '💻 En esta computadora';
+      }
+      function textoConfigurarHuellaComputadora() {
+        if (esMacBio()) {
+          return 'Para guardarla en esta Mac: Ajustes del Sistema > Touch ID y contraseña > Agregar huella. Después vuelve a tocar «En esta Mac (Touch ID)».';
+        }
+        if (esWindowsBio()) {
+          return 'Para guardarla en esta computadora: Configuración > Cuentas > Opciones de inicio de sesión > activa PIN (Windows Hello) y Reconocimiento de huellas digitales (Windows Hello) y registra tu huella. Después vuelve a tocar «En esta computadora (Windows Hello)».';
+        }
+        return 'Para guardarla en esta computadora, configura en el sistema la huella o el bloqueo de pantalla. Después vuelve a intentarlo.';
+      }
+      function pintarBotonesDondeGuardar(listos) {
+        var b1 = document.getElementById('btnBioEnComputadora');
+        var b2 = document.getElementById('btnBioEnCelular');
+        if (!b1 || !b2) return;
+        b1.disabled = !listos;
+        b2.disabled = !listos;
+        b1.textContent = listos ? textoBotonComputadoraBio() : '⏳ Preparando…';
+        b2.textContent = '📱 En mi celular (código QR)';
+      }
       function nombreDispositivoBiometria() {
         var ua = navigator.userAgent || '';
         var so = /iPhone/.test(ua) ? 'IPHONE' : /iPad/.test(ua) ? 'IPAD' : /Android/.test(ua) ? 'ANDROID' : /Windows/.test(ua) ? 'WINDOWS' : /Macintosh|Mac OS X/.test(ua) ? 'MAC' : /Linux/.test(ua) ? 'LINUX' : 'DISPOSITIVO';
@@ -35240,10 +35372,17 @@
         document.getElementById('modalBiometriaUsuario').value = usuario;
         document.getElementById('modalBiometriaDispositivo').value = nombreDispositivoBiometria();
         var btn = document.getElementById('btnModalBiometriaRegistrar');
-        btn.classList.remove('hidden');
+        var computadora = esComputadoraBio();
+        var ahoraNo = document.getElementById('btnModalBiometriaAhoraNo');
+        estado.computadora = computadora;
+        btn.classList.toggle('hidden', computadora);
         btn.disabled = true;
         btn.textContent = '⏳ Preparando…';
-        document.getElementById('btnModalBiometriaAhoraNo').textContent = 'Ahora no';
+        ahoraNo.style.width = computadora ? '100%' : '50%';
+        document.getElementById('bioDondeGuardar').classList.toggle('hidden', !computadora);
+        document.getElementById('bioDondeNota').textContent = computadora ? 'En el celular: escanea con él el código QR que muestra la computadora (las dos necesitan Bluetooth encendido). Para entrar después, usas el mismo lugar donde la guardaste.' : '';
+        if (computadora) pintarBotonesDondeGuardar(false);
+        ahoraNo.textContent = 'Ahora no';
         pintarMsgModalBiometria('');
         document.getElementById('modalBiometria').classList.add('active');
         // Se pide antes del clic (iPhone): opciones con el reto, ya con la contraseña verificada.
@@ -35251,6 +35390,7 @@
         if (registroBiometriaEstado !== estado) return; // se cerró la ventana
         if (!r || !r.ok) {
           btn.textContent = '🔐 Registrar';
+          if (computadora) { pintarBotonesDondeGuardar(false); document.getElementById('btnBioEnComputadora').textContent = textoBotonComputadoraBio(); }
           pintarMsgModalBiometria('❌ ' + escapeHTML((r && r.mensaje) || 'No se pudo preparar el registro.'));
           return;
         }
@@ -35258,15 +35398,23 @@
         estado.aprobados = Number(r.aprobados) || 0;
         btn.disabled = false;
         btn.textContent = '🔐 Registrar';
+        if (computadora) pintarBotonesDondeGuardar(true);
         // Sin huella, rostro ni bloqueo de pantalla en el dispositivo: se
-        // avisa antes de intentar (en una PC puede seguir con el QR del celular).
-        if (plataformaBiometricaLista === false) pintarMsgModalBiometria('ℹ️ ' + escapeHTML(AVISO_SIN_HUELLA_EN_DISPOSITIVO));
+        // avisa antes de intentar (en una computadora puede usar el celular).
+        if (plataformaBiometricaLista === false) {
+          pintarMsgModalBiometria('ℹ️ ' + escapeHTML(computadora
+            ? (esMacBio() ? 'Esta Mac no tiene Touch ID listo. ' : 'Esta computadora no tiene la huella de Windows Hello lista. ') + textoConfigurarHuellaComputadora() + ' O guárdala en tu celular con el código QR.'
+            : AVISO_SIN_HUELLA_EN_DISPOSITIVO));
+        }
       }
-      window.confirmarRegistroBiometria = async function() {
+      window.confirmarRegistroBiometria = async function(donde) {
         var st = registroBiometriaEstado;
         if (!st || !st.opciones) return;
         var o = st.opciones;
         var btn = document.getElementById('btnModalBiometriaRegistrar');
+        var enComputadora = st.computadora && donde === 'computadora';
+        var enCelular = st.computadora && donde === 'celular';
+        var btnDonde = enComputadora ? document.getElementById('btnBioEnComputadora') : enCelular ? document.getElementById('btnBioEnCelular') : null;
         var publicKey = {
           challenge: bytesDesdeB64url(o.challenge),
           rp: o.rp,
@@ -35281,8 +35429,19 @@
             return ex;
           })
         };
+        // En la computadora: directo a la huella del equipo (Windows Hello o
+        // Touch ID). En el celular: el navegador muestra el código QR.
+        if (enComputadora || enCelular) {
+          publicKey.authenticatorSelection = Object.assign({}, o.authenticatorSelection || {}, { authenticatorAttachment: enComputadora ? 'platform' : 'cross-platform' });
+          publicKey.hints = [enComputadora ? 'client-device' : 'hybrid'];
+        }
         btn.disabled = true;
         btn.textContent = '⏳ Esperando…';
+        if (st.computadora) {
+          pintarBotonesDondeGuardar(false);
+          document.getElementById('btnBioEnComputadora').textContent = textoBotonComputadoraBio();
+          if (btnDonde) btnDonde.textContent = '⏳ Esperando…';
+        }
         pintarMsgModalBiometria('');
         var cred;
         try {
@@ -35294,11 +35453,21 @@
         } catch (eCrear) {
           btn.disabled = false;
           btn.textContent = '🔐 Registrar';
+          if (st.computadora) pintarBotonesDondeGuardar(true);
           if (eCrear && eCrear.name === 'AbortError') return;
+          if (enComputadora && eCrear && (eCrear.name === 'NotAllowedError' || eCrear.name === 'NotSupportedError')) {
+            pintarMsgModalBiometria('❌ ' + escapeHTML('No se guardó en ' + (esMacBio() ? 'esta Mac' : 'esta computadora') + ': se canceló, se agotó el tiempo o la huella no está configurada en el equipo. ' + textoConfigurarHuellaComputadora() + ' O usa «En mi celular (código QR)».'));
+            return;
+          }
+          if (enCelular && eCrear && eCrear.name === 'NotAllowedError') {
+            pintarMsgModalBiometria('❌ ' + escapeHTML('No se guardó en el celular: se canceló, se agotó el tiempo o no se pudo conectar. Escanea el código QR con el celular, con Bluetooth encendido en la computadora y en el celular, y el celular cerca. O usa «' + textoBotonComputadoraBio().replace(/^💻 /, '') + '».'));
+            return;
+          }
           pintarMsgModalBiometria('❌ ' + escapeHTML(textoErrorWebAuthn(eCrear, 'registro')));
           return;
         }
         btn.textContent = '⏳ Guardando…';
+        if (btnDonde) btnDonde.textContent = '⏳ Guardando…';
         var dispositivo = (document.getElementById('modalBiometriaDispositivo').value || '').trim().toUpperCase() || nombreDispositivoBiometria();
         var r = await invocarBiometria({
           accion: 'registro', usuario: st.usuario, password: st.password, dispositivo: dispositivo,
@@ -35313,12 +35482,13 @@
         if (registroBiometriaEstado !== st) return;
         if (!r || !r.ok) {
           if (r && r.codigo === 'RETO_VENCIDO') {
-            pintarMsgModalBiometria('⏳ La solicitud venció. Se preparó otra: vuelve a tocar «Registrar».');
+            pintarMsgModalBiometria('⏳ La solicitud venció. Se preparó otra: ' + (st.computadora ? 'vuelve a elegir dónde guardar tu huella o rostro.' : 'vuelve a tocar «Registrar».'));
             abrirRegistroBiometria(st.usuario, st.password, st.origen);
             return;
           }
           btn.disabled = false;
           btn.textContent = '🔐 Registrar';
+          if (st.computadora) pintarBotonesDondeGuardar(true);
           pintarMsgModalBiometria('❌ ' + escapeHTML((r && r.mensaje) || 'No se pudo registrar.'));
           return;
         }
@@ -35326,8 +35496,10 @@
         st.opciones = null;
         // Este dispositivo queda recordado: cuando el Administrador lo apruebe,
         // al abrir el sistema solo se pedirá la huella o el rostro.
-        guardarDispositivoBiometria({ usuario: r.usuario, credId: cred.id, transports: cred.response.getTransports ? cred.response.getTransports() : [] });
+        guardarDispositivoBiometria({ usuario: r.usuario, credId: cred.id, transports: enComputadora ? ['internal'] : (cred.response.getTransports ? cred.response.getTransports() : []) });
         btn.classList.add('hidden');
+        document.getElementById('bioDondeGuardar').classList.add('hidden');
+        document.getElementById('btnModalBiometriaAhoraNo').style.width = '100%';
         document.getElementById('btnModalBiometriaAhoraNo').textContent = 'Cerrar';
         // El aviso al Administrador lo manda el servidor (función "biometria",
         // 18/12/2026: en la entrada aún no hay sesión); si la función es la
