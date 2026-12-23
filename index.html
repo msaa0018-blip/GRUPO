@@ -1061,6 +1061,13 @@
   .productos-tabla input.precio { min-width: 90px; width: 100px; }
   .productos-tabla input.importe { min-width: 200px; background: var(--gray-100); font-weight: bold; font-size: 23px; width: 210px; }
   .productos-tabla select.udm { min-width: 100px; width: 100px; }
+  /* Retenciones por partida (RET ISR monto / RET CED 1 a 5%) */
+  .productos-tabla td.celda-ret { min-width: 120px; width: 130px; vertical-align: top; }
+  .productos-tabla .ret-oc { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  .productos-tabla .ret-oc .ret-op { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .productos-tabla .ret-oc input[type="checkbox"] { width: 16px; min-width: 16px; height: 16px; margin: 0; padding: 0; }
+  .productos-tabla .ret-oc input.ret-isr, .productos-tabla .ret-oc input.ret-ced { min-width: 0; width: 100%; margin: 0; }
+  .productos-tabla .ret-oc .ret-ced-monto { font-size: 11px; color: var(--gray-600); }
   /* 📦 Productos (inventario): todo a lo ancho, sin barra horizontal en computadora */
   /* Contenedor con barra horizontal SIEMPRE disponible (y visible al pie
      de la tabla, porque la tabla tiene su propio alto con scroll vertical
@@ -3728,7 +3735,8 @@
   /* SPM: última fila de las tablas 1 y 1.1 (PMSYS / PMSYSA) con los totales. */
   @media (min-width: 769px) {
     #tablaPMSYS tfoot tr.fila-total-seccion-spm td,
-    #tablaPMSYSAguinaldo tfoot tr.fila-total-seccion-spm td {
+    #tablaPMSYSAguinaldo tfoot tr.fila-total-seccion-spm td,
+    #tablaPMSYSHorasExtras tfoot tr.fila-total-seccion-spm td {
       background: var(--gray-200);
       border-top: 2px solid var(--gray-500);
     }
@@ -4212,7 +4220,7 @@
           <table>
             <thead>
               <tr>
-                <th>Proveedor</th><th>Tipo</th><th>Código</th><th>Núm. parte</th><th>Marca</th><th>Modelo</th><th>Descripción</th><th>UDM</th><th>Precio unit.</th><th>Moneda</th><th>Imp.%</th><th>Estado</th><th>Fecha de alta</th><th>Acciones</th>
+                <th>Proveedor</th><th>Tipo</th><th>Código</th><th>Núm. parte</th><th>Marca</th><th>Modelo</th><th>Descripción</th><th>Características</th><th>UDM</th><th>Precio unit.</th><th>Moneda</th><th>Imp.%</th><th>Estado</th><th>Fecha de alta</th><th>Acciones</th>
               </tr>
             </thead>
             <tbody id="cuerpoProdServ"></tbody>
@@ -4237,6 +4245,9 @@
             </div>
             <div class="cxc-form-row">
               <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:3;">Descripción *<input id="psDescripcion" placeholder="Descripción del producto o servicio" style="width:100%;margin-top:4px;"></label>
+            </div>
+            <div class="cxc-form-row">
+              <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:3;">Características<textarea id="psCaracteristicas" rows="2" placeholder="Opcional (por ejemplo: COLOR NEGRO, RESPALDO ALTO). Un mismo producto con otras características es otra variante." style="width:100%;margin-top:4px;"></textarea></label>
             </div>
             <div class="cxc-form-row">
               <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:1;">Marca<input id="psMarca" placeholder="Opcional" style="width:100%;margin-top:4px;"></label>
@@ -7194,8 +7205,8 @@
         </div>
         <div class="grupo-formulario">
           <div class="flex">
-            <label style="font-weight:500;flex:0.3;min-width:100px;">Concepto:</label>
-            <input id="conceptoOC" placeholder="Concepto de la compra" style="flex:1.5;">
+            <label style="font-weight:500;flex:0.3;min-width:100px;">Etiqueta:</label>
+            <input id="conceptoOC" placeholder="Etiqueta de la compra" style="flex:1.5;">
           </div>
         </div>
         <div class="grupo-formulario">
@@ -7239,6 +7250,7 @@
                   <th style="width:120px;min-width:120px;">Precio Unit.</th>
                   <th style="width:60px;">Dto.%</th>
                   <th style="width:60px;">Imp.%</th>
+                  <th style="min-width:120px;width:130px;">Retenciones</th>
                   <th style="min-width:200px;width:210px;">Importe</th>
                   <th class="hidden col-proyecto-partida" style="width:150px;min-width:150px;">Proyecto</th>
                   <th style="width:60px;">Acción</th>
@@ -7247,19 +7259,31 @@
               <tbody id="cuerpoProductos"></tbody>
               <tfoot>
                 <tr>
-                  <td colspan="9" style="text-align:right;">Subtotal (sin IVA):</td>
+                  <td colspan="10" style="text-align:right;">Subtotal (sin IVA):</td>
                   <td id="subtotalProductos" style="min-width:200px;width:210px;">$0.00</td>
                   <td class="hidden col-proyecto-partida"></td>
                   <td></td>
                 </tr>
                 <tr>
-                  <td colspan="9" style="text-align:right;" id="ivaProductosEtiqueta">IVA:</td>
+                  <td colspan="10" style="text-align:right;" id="ivaProductosEtiqueta">IVA:</td>
                   <td id="ivaProductos" style="min-width:200px;width:210px;">$0.00</td>
                   <td class="hidden col-proyecto-partida"></td>
                   <td></td>
                 </tr>
+                <tr id="filaRetIsrProductos" class="hidden">
+                  <td colspan="10" style="text-align:right;">RET ISR:</td>
+                  <td id="retIsrProductos" style="min-width:200px;width:210px;">-$0.00</td>
+                  <td class="hidden col-proyecto-partida"></td>
+                  <td></td>
+                </tr>
+                <tr id="filaRetCedProductos" class="hidden">
+                  <td colspan="10" style="text-align:right;" id="retCedProductosEtiqueta">RET CED:</td>
+                  <td id="retCedProductos" style="min-width:200px;width:210px;">-$0.00</td>
+                  <td class="hidden col-proyecto-partida"></td>
+                  <td></td>
+                </tr>
                 <tr>
-                  <td colspan="9" style="text-align:right;font-weight:bold">Total OC:</td>
+                  <td colspan="10" style="text-align:right;font-weight:bold">Total OC:</td>
                   <td id="totalProductos" style="font-weight:bold;font-size:16px;min-width:200px;width:210px;">$0.00</td>
                   <td class="hidden col-proyecto-partida"></td>
                   <td></td>
@@ -8093,6 +8117,7 @@
                 <th style="width:100px;">Precio Unit.</th>
                 <th style="width:60px;">Dto.%</th>
                 <th style="width:60px;">Imp.%</th>
+                <th style="min-width:120px;width:130px;">Retenciones</th>
                 <th style="min-width:150px;">Importe</th>
                 <th style="width:50px;">Acción</th>
               </tr>
@@ -8100,17 +8125,27 @@
             <tbody id="cuerpoEditarProductosOC"></tbody>
             <tfoot>
               <tr>
-                <td colspan="9" style="text-align:right;">Subtotal (sin IVA):</td>
+                <td colspan="10" style="text-align:right;">Subtotal (sin IVA):</td>
                 <td id="subtotalEditarProductosOC">$0.00</td>
                 <td></td>
               </tr>
               <tr>
-                <td colspan="9" style="text-align:right;" id="ivaEditarProductosOCEtiqueta">IVA:</td>
+                <td colspan="10" style="text-align:right;" id="ivaEditarProductosOCEtiqueta">IVA:</td>
                 <td id="ivaEditarProductosOC">$0.00</td>
                 <td></td>
               </tr>
+              <tr id="filaRetIsrEditarProductosOC" class="hidden">
+                <td colspan="10" style="text-align:right;">RET ISR:</td>
+                <td id="retIsrEditarProductosOC">-$0.00</td>
+                <td></td>
+              </tr>
+              <tr id="filaRetCedEditarProductosOC" class="hidden">
+                <td colspan="10" style="text-align:right;" id="retCedEditarProductosOCEtiqueta">RET CED:</td>
+                <td id="retCedEditarProductosOC">-$0.00</td>
+                <td></td>
+              </tr>
               <tr>
-                <td colspan="9" style="text-align:right;font-weight:bold">Total OC:</td>
+                <td colspan="10" style="text-align:right;font-weight:bold">Total OC:</td>
                 <td id="totalEditarProductosOC" style="font-weight:bold;">$0.00</td>
                 <td></td>
               </tr>
@@ -8526,6 +8561,54 @@
           </div>
         </div>
 
+        <!-- Horas extras: costo por hora = salario semanal ÷ 7 ÷ 8; las
+             primeras 9 horas son dobles y de la 10.ª en adelante, triples.
+             Se pagan en efectivo con la comisión de 6.383%. -->
+        <div id="seccionHorasExtrasSPM" style="margin-top:16px;">
+          <h4>⏱️ 1.2 PMSYS — Presupuesto Mes Horas Extras</h4>
+          <p class="text-muted" style="margin:0 0 8px;font-size:12px;">Elige al colaborador y captura sus horas extras. Costo por hora = salario semanal ÷ 7 ÷ 8. Las primeras 9 horas se pagan dobles (costo por hora × 2) y de la 10.ª en adelante, triples (costo por hora × 3). Se pagan en efectivo, con la comisión de 6.383%.</p>
+          <div class="table-wrapper">
+            <table class="productos-tabla" id="tablaPMSYSHorasExtras">
+              <thead>
+                <tr>
+                  <th style="width:70px;">ID</th>
+                  <th style="min-width:150px;">Empleado / Usuario</th>
+                  <th style="width:120px;">Salario semanal</th>
+                  <th style="width:110px;">Costo por hora</th>
+                  <th style="width:110px;">Horas extras</th>
+                  <th style="width:130px;">Dobles</th>
+                  <th style="width:130px;">Triples</th>
+                  <th style="width:130px;">Total</th>
+                  <th style="width:60px;">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="cuerpoPMSYSHorasExtras"></tbody>
+              <tfoot>
+                <tr class="pie-con-etiquetas">
+                  <td colspan="7" style="text-align:right;font-weight:bold;">Subtotal:</td>
+                  <td data-label="Total" id="horasExtrasSubtotal" style="font-weight:bold;">$0.00</td>
+                  <td></td>
+                </tr>
+                <tr class="pie-con-etiquetas">
+                  <td colspan="7" style="text-align:right;font-weight:bold;">Comisión 6.383% (efectivo):</td>
+                  <td data-label="Total" id="horasExtrasComision" style="font-weight:bold;">$0.00</td>
+                  <td></td>
+                </tr>
+                <tr class="fila-total-seccion-spm pie-con-etiquetas">
+                  <td colspan="7" style="text-align:right;font-weight:800;">Total horas extras (subtotal + comisión)</td>
+                  <td data-label="Total" id="horasExtrasFilaTotal" style="font-weight:800;">$0.00</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <div id="filaBuscarColaboradorHorasExtras" style="display:flex; gap:8px; margin-top:8px;">
+            <input id="buscarColaboradorHorasExtras" list="listaColaboradoresHorasExtras" placeholder="Buscar colaborador por usuario..." autocomplete="off" style="flex:2;" oninput="window.validarBusquedaColaboradorHorasExtras()" onchange="window.validarBusquedaColaboradorHorasExtras()">
+            <datalist id="listaColaboradoresHorasExtras"></datalist>
+            <button type="button" id="btnAgregarEmpleadoHorasExtras" onclick="window.agregarColaboradorHorasExtrasDesdeBusqueda()" class="success" title="Agregar colaborador" style="flex:0 0 auto; width:auto; min-width:0; padding:10px 12px;">➕</button>
+          </div>
+        </div>
+
         <div style="margin-top:16px;">
           <h4>🚚 PMVDC TKC — Presupuesto Mes Vale de Caja Toka Connect</h4>
           <div class="table-wrapper">
@@ -8567,15 +8650,33 @@
 
         <div style="margin-top:16px;">
           <h4>⛽ PMVDG — Presupuesto Mes Vale de Gasolina</h4>
+          <!-- Dos partes (22/12/2026): Gasolina (VDG-1, limita los vales de
+               Gasolina Magna y Premium del usuario) y Diésel (VDG-2, limita
+               sus vales de Diesel). -->
+          <h5 style="margin:6px 0 6px;">IV.1 Gasolina (limita los vales de Gasolina Magna y Premium del usuario)</h5>
           <div class="table-wrapper">
             <table class="productos-tabla" id="tablaPMVDG">
               <thead><tr><th style="width:60px;">Cód.</th><th>Concepto (XXXX = usuario al que se destina)</th><th style="width:140px;">Monto</th><th style="width:60px;">Acción</th></tr></thead>
               <tbody id="cuerpoPMVDG"></tbody>
-              <tfoot><tr><td colspan="2" style="text-align:right;font-weight:bold;">PMVDG Total:</td><td id="spmVDGTotal" style="font-weight:bold;">$0.00</td><td></td></tr></tfoot>
+              <tfoot><tr><td colspan="2" style="text-align:right;font-weight:bold;">Total gasolina:</td><td id="spmVDGTotalGasolina" style="font-weight:bold;">$0.00</td><td></td></tr></tfoot>
             </table>
           </div>
           <div style="display:flex; gap:8px; margin-top:8px;">
-            <button type="button" onclick="window.agregarFilaPresupuestoSPM('vdg', 'GASOLINA')" class="success" title="Agregar renglón VDG-1" style="flex:0 0 auto; width:auto; min-width:0; padding:10px 12px;">➕ VDG-1</button>
+            <button type="button" onclick="window.agregarFilaPresupuestoSPM('vdg', 'GASOLINA')" class="success" title="Agregar renglón VDG-1 Gasolina" style="flex:0 0 auto; width:auto; min-width:0; padding:10px 12px;">➕ VDG-1</button>
+          </div>
+          <h5 style="margin:12px 0 6px;">IV.2 Diésel (limita los vales de Diesel del usuario)</h5>
+          <div class="table-wrapper">
+            <table class="productos-tabla" id="tablaPMVDGDiesel">
+              <thead><tr><th style="width:60px;">Cód.</th><th>Concepto (XXXX = usuario al que se destina)</th><th style="width:140px;">Monto</th><th style="width:60px;">Acción</th></tr></thead>
+              <tbody id="cuerpoPMVDGDiesel"></tbody>
+              <tfoot>
+                <tr><td colspan="2" style="text-align:right;font-weight:bold;">Total diésel:</td><td id="spmVDGTotalDiesel" style="font-weight:bold;">$0.00</td><td></td></tr>
+                <tr><td colspan="2" style="text-align:right;font-weight:800;">PMVDG Total (gasolina + diésel):</td><td id="spmVDGTotal" style="font-weight:800;">$0.00</td><td></td></tr>
+              </tfoot>
+            </table>
+          </div>
+          <div style="display:flex; gap:8px; margin-top:8px;">
+            <button type="button" onclick="window.agregarFilaPresupuestoSPM('vdg', 'DIESEL')" class="success" title="Agregar renglón VDG-2 Diésel" style="flex:0 0 auto; width:auto; min-width:0; padding:10px 12px;">➕ VDG-2</button>
           </div>
         </div>
 
@@ -8597,6 +8698,34 @@
           </div>
         </div>
 
+        <!-- VI.- PMOTG Otros gastos (22/12/2026): comisiones, gastos
+             médicos, vigilancia, préstamos a colaboradores y finiquito. Se
+             pagan en efectivo con la comisión de 6.383% (columna Cash). -->
+        <div style="margin-top:16px;">
+          <h4>🧾 PMOTG — Presupuesto Mes Otros Gastos</h4>
+          <p class="text-muted" style="margin:0 0 8px;font-size:12px;">Gastos médicos, préstamos y finiquito: elige al colaborador. Comisiones y vigilancia: elige al colaborador o «✏️ Otro (iniciales)» para escribir a quién va. Se pagan en efectivo, con la comisión de 6.383%.</p>
+          <div class="table-wrapper">
+            <table class="productos-tabla" id="tablaPMOTG">
+              <thead><tr><th style="width:60px;">Cód.</th><th>Concepto (XXXX = colaborador o a quién se destina)</th><th style="width:140px;">Monto</th><th style="width:60px;">Acción</th></tr></thead>
+              <tbody id="cuerpoPMOTG"></tbody>
+              <tbody>
+                <tr><td>OTG</td><td>PM-<span class="ppto-mes">MM</span>-OTG-COMISION-EFECTIVO % TOTAL</td><td id="spmOTGComision" style="font-weight:bold;">$0.00</td><td></td></tr>
+              </tbody>
+              <tfoot><tr><td colspan="2" style="text-align:right;font-weight:bold;">PMOTG Total:</td><td id="spmOTGTotal" style="font-weight:bold;">$0.00</td><td></td></tr></tfoot>
+            </table>
+          </div>
+          <div style="display:flex; gap:8px; margin-top:8px;">
+            <select id="spmTipoNuevo_otg" style="flex:2;">
+              <option value="COMISIONES">OTG-1 — COMISIONES</option>
+              <option value="GASTOS_MEDICOS">OTG-2 — GASTOS MÉDICOS</option>
+              <option value="VIGILANCIA">OTG-3 — VIGILANCIA</option>
+              <option value="PRESTAMO">OTG-4 — PRÉSTAMO A COLABORADOR</option>
+              <option value="FINIQUITO">OTG-5 — FINIQUITO</option>
+            </select>
+            <button type="button" onclick="window.agregarFilaPresupuestoSPM('otg')" class="success" title="Agregar renglón" style="flex:0 0 auto; width:auto; min-width:0; padding:10px 12px;">➕</button>
+          </div>
+        </div>
+
         <div style="margin-top:16px;">
           <h4>📊 Resumen GIE VC</h4>
           <div class="table-wrapper">
@@ -8605,10 +8734,12 @@
               <tbody>
                 <tr><td>I.- PMSYS Presupuesto Mes Sueldos y Salarios</td><td id="resGIEVCr1Bancos">$0.00</td><td>—</td><td id="resGIEVCr1Cash">$0.00</td></tr>
                 <tr id="resGIEVCFilaAguinaldo" class="hidden"><td>1.1 PMSYS Presupuesto Mes Aguinaldo</td><td id="resGIEVCr6Bancos">$0.00</td><td>—</td><td id="resGIEVCr6Cash">$0.00</td></tr>
+                <tr id="resGIEVCFilaHorasExtras" class="hidden"><td>1.2 PMSYS Presupuesto Mes Horas Extras</td><td>—</td><td>—</td><td id="resGIEVCr7Cash">$0.00</td></tr>
                 <tr><td>II.- PMVDC Presupuesto Mes Vale de Caja Toka Connect</td><td>—</td><td id="resGIEVCr2Toka">$0.00</td><td>—</td></tr>
                 <tr><td>III.- PMVDC Presupuesto Mes Vale de Caja Cash</td><td>—</td><td>—</td><td id="resGIEVCr3Cash">$0.00</td></tr>
                 <tr><td>IV.- PMVDG Presupuesto Mes Vale de Gasolina</td><td id="resGIEVCr4Bancos">$0.00</td><td>—</td><td>—</td></tr>
                 <tr><td>V.- PMACR Presupuesto Mes Acreedores Diversos</td><td id="resGIEVCr5Bancos">$0.00</td><td>—</td><td>—</td></tr>
+                <tr><td>VI.- PMOTG Presupuesto Mes Otros Gastos</td><td>—</td><td>—</td><td id="resGIEVCr8Cash">$0.00</td></tr>
               </tbody>
               <tfoot>
                 <tr style="font-weight:bold;"><td>Subtotales</td><td id="resGIEVCSubBancos">$0.00</td><td id="resGIEVCSubToka">$0.00</td><td id="resGIEVCSubCash">$0.00</td></tr>
@@ -13471,6 +13602,9 @@
       // comprobado del combustible). Sin renglón, o sin disponible, no se
       // registra el vale. Los vales de proyectos sin tope no cuentan. Una
       // SPM capturada antes de los presupuestos por usuario no limita.
+      function tipoPresupuestoCombustibleVale(combustible) {
+        return /DIESEL/.test(sinAcentosVale(combustible)) ? 'DIESEL' : 'GASOLINA';
+      }
       async function revisarTopeGasolinaVale(o) {
         var spm = o.spm;
         var folioSPM = spm.folio || spm.codigo || ('SPM ' + spm.id);
@@ -13482,11 +13616,15 @@
         if (!det) return { ok: true };
 
         var usuario = String(o.usuario || '').trim().toUpperCase();
+        // Cada vale se limita con su combustible (22/12/2026): Diesel con
+        // el renglón VDG-2 DIÉSEL; Magna o Premium con VDG-1 GASOLINA.
+        var tipoComb = tipoPresupuestoCombustibleVale(o.combustible);
+        var nombreComb = tipoComb === 'DIESEL' ? 'diésel (PMVDG VDG-2)' : 'gasolina (PMVDG VDG-1)';
         var presupuesto = (det.vdg || []).filter(function(f) {
-          return (f.tipo || 'GASOLINA') === 'GASOLINA' && String(f.usuario || '').trim().toUpperCase() === usuario;
+          return (f.tipo || 'GASOLINA') === tipoComb && String(f.usuario || '').trim().toUpperCase() === usuario;
         }).reduce(function(a, f) { return a + (Number(f.monto) || 0); }, 0);
         if (presupuesto <= 0) {
-          return { ok: false, mensaje: usuario + ' no tiene presupuesto de gasolina (PMVDG) en la SPM pagada ' + folioSPM + ' (' + spm.mes + ' ' + spm.anio + '). Pide que se le asigne en la SPM del mes.' };
+          return { ok: false, mensaje: usuario + ' no tiene presupuesto de ' + nombreComb + ' en la SPM pagada ' + folioSPM + ' (' + spm.mes + ' ' + spm.anio + '). Pide que se le asigne en la SPM del mes.' };
         }
 
         var mesClave = spm.anio + '-' + String(MESES_INDICADOR.indexOf(spm.mes) + 1).padStart(2, '0');
@@ -13503,6 +13641,7 @@
             if (deptoParaComparar(v.empresa, v.departamento) !== deptoParaComparar(o.empresa, o.departamento)) return;
             if (fechaMesVale(v).slice(0, 7) !== mesClave) return;
             if (proyectoValeSinTope(v.proyecto_oc)) return;
+            if (tipoPresupuestoCombustibleVale(v.combustible) !== tipoComb) return;
             if (v.estado === 'COMPROBADA' || v.estado === 'CERRADA') comprobado += Number(v.importe) || 0;
             else porComprobar += importeEstimadoVale(v.litros, v.combustible, precios);
           });
@@ -13515,10 +13654,10 @@
         var detalle = 'Presupuesto: ' + formatoMoneda(presupuesto, 'MXN') + ' · Comprobado: ' + formatoMoneda(comprobado, 'MXN') +
           ' · Por comprobar (estimado): ' + formatoMoneda(porComprobar, 'MXN') + ' · Disponible: ' + formatoMoneda(Math.max(0, disponible), 'MXN');
         if (disponible <= 0.005 || estimadoNuevo > disponible + 0.005) {
-          return { ok: false, excede: true, mensaje: 'Se rebasa el presupuesto de gasolina (PMVDG) de ' + usuario + ' en la SPM ' + folioSPM + ' (' + spm.mes + ' ' + spm.anio + '). ' +
+          return { ok: false, excede: true, mensaje: 'Se rebasa el presupuesto de ' + nombreComb + ' de ' + usuario + ' en la SPM ' + folioSPM + ' (' + spm.mes + ' ' + spm.anio + '). ' +
             detalle + (estimadoNuevo > 0 ? ' · Este vale (estimado): ' + formatoMoneda(estimadoNuevo, 'MXN') : '') + '.' };
         }
-        return { ok: true, presupuesto: presupuesto, disponible: disponible - estimadoNuevo, detalle: detalle };
+        return { ok: true, presupuesto: presupuesto, disponible: disponible - estimadoNuevo, detalle: detalle, combustibleNombre: tipoComb === 'DIESEL' ? 'diésel' : 'gasolina' };
       }
 
       // "Selecciona proyecto / contrato / OC" muestra los proyectos reales
@@ -13735,7 +13874,7 @@
           window.cargarValesGasolina();
           window.limpiarFormularioVale();
           var textoTopeVale = proyectoValeSinTope(nuevo.proyecto_oc) ? ' Proyecto ' + nuevo.proyecto_oc + ': sin tope de consumo.'
-            : (topeVale && topeVale.presupuesto ? ' Presupuesto de gasolina disponible (estimado): ' + formatoMoneda(Math.max(0, topeVale.disponible), 'MXN') + '.' : '');
+            : (topeVale && topeVale.presupuesto ? ' Presupuesto de ' + (topeVale.combustibleNombre || 'gasolina') + ' disponible (estimado): ' + formatoMoneda(Math.max(0, topeVale.disponible), 'MXN') + '.' : '');
           if (msg) msg.innerHTML = '<div class="success-msg">✅ Vale registrado con código ' + escapeHTML(codigoGenerado) +
             (autorizadoAlCrear ? ' y AUTORIZADO; ya se puede imprimir.' : '.') + escapeHTML(textoTopeVale) +
             (autorizadoAlCrear ? ' <button type="button" class="success" style="margin-left:8px;" onclick="window.visualizarVale(' + nuevoId + ')">🖨️ Ver e imprimir</button>' : '') + '</div>';
@@ -14871,6 +15010,24 @@
             ];
           }) : [];
           var aguTDD = aguPDF ? aguPDF.tdd : 0, aguEfectivo = aguPDF ? aguPDF.efectivo : 0;
+          // 1.2 PMSYS Presupuesto Mes Horas Extras (22/12/2026).
+          var hePDF = horasExtrasGuardadasSPM(d);
+          var rowsHorasExtras = hePDF ? hePDF.empleados.map(function(emp, i) {
+            return [
+              i + 1,
+              emp.usuario || '',
+              formatoMoneda(emp.salario_semanal || 0, 'MXN'),
+              formatoMoneda(emp.costo_hora || 0, 'MXN'),
+              textoHorasSPM(emp.horas),
+              textoHorasSPM(emp.horas_dobles) + ' · ' + formatoMoneda(emp.importe_dobles || 0, 'MXN'),
+              textoHorasSPM(emp.horas_triples) + ' · ' + formatoMoneda(emp.importe_triples || 0, 'MXN'),
+              formatoMoneda(emp.total || 0, 'MXN')
+            ];
+          }) : [];
+          var cashHE = hePDF ? hePDF.total + hePDF.comision : 0;
+          // VI.- PMOTG Otros gastos (efectivo con comisión).
+          var otgPDF = otrosGastosGuardadosSPM(d);
+          var cashOTG = otgPDF.total;
           // Regla 2 (SPM guardadas desde el 26/11/2026): TDD y Efectivo ya
           // vienen por semanas y la comisión (solo sobre el Efectivo) va en
           // la columna Cash del resumen, como la tabla III.
@@ -14884,10 +15041,10 @@
 
           var presupuestoBancos = d.presupuesto_bancos != null ? Number(d.presupuesto_bancos) : (totalTDD + vdgTotal + acrTotal + aguTDD);
           var presupuestoToka = d.presupuesto_toka != null ? Number(d.presupuesto_toka) : tkcTotal;
-          var presupuestoCash = d.presupuesto_cash != null ? Number(d.presupuesto_cash) : (cashPMSYS + cashTotal + cashAgu);
+          var presupuestoCash = d.presupuesto_cash != null ? Number(d.presupuesto_cash) : (cashPMSYS + cashTotal + cashAgu + cashHE + cashOTG);
           var presupuestoMensual = d.presupuesto_mensual != null ? Number(d.presupuesto_mensual) : (presupuestoBancos + presupuestoToka + presupuestoCash);
 
-          var granTotal = Number(d.monto) || (pmsysTotal + pmsysComision + tkcTotal + cashTotal + vdgTotal + acrTotal + (aguPDF ? aguPDF.total + aguPDF.comision : 0));
+          var granTotal = Number(d.monto) || (pmsysTotal + pmsysComision + tkcTotal + cashTotal + vdgTotal + acrTotal + (aguPDF ? aguPDF.total + aguPDF.comision : 0) + cashHE + cashOTG);
 
           var fmtCelda = function(v) { return (v === null || v === undefined) ? '—' : formatoMoneda(v, 'MXN'); };
           // Ediciones hechas por ADMIN, con su justificación.
@@ -14937,6 +15094,7 @@
             var yIzq = columnaDatos(margin, anchoColDatos, [
               { label: 'Folio:', value: d.folio || d.codigo },
               { label: 'Empresa:', value: d.empresa },
+              { label: 'Departamento:', value: mostrarDepto(d.departamento) || '—' },
               { label: 'Periodo:', value: periodo }
             ], y);
             var yDer = columnaDatos(margin + anchoColDatos + 16, anchoColDatos, [
@@ -15023,6 +15181,39 @@
               y = dd.lastAutoTable.finalY + gap;
             }
 
+            // 1.2 PMSYS Presupuesto Mes Horas Extras (solo si la SPM las trae)
+            if (rowsHorasExtras.length) {
+              dd.setFontSize(Math.max(6.5, 9 * s));
+              dd.setFont('helvetica', 'bold');
+              dd.setTextColor(0, 0, 0);
+              dd.text('1.2 PMSYS — Presupuesto Mes Horas Extras (9 horas dobles, después triples)', margin, y + 7 * s);
+              dd.autoTable({
+                head: [['#', 'Colaborador', 'Salario Semanal', 'Costo por hora', 'Horas', 'Dobles', 'Triples', 'Total']],
+                body: rowsHorasExtras,
+                foot: [['', 'Subtotal', '', '', '', '', '', formatoMoneda(hePDF.total, 'MXN')],
+                       ['', 'Comisión ' + COMISION_PMSYS_TEXTO + ' (efectivo)', '', '', '', '', '', formatoMoneda(hePDF.comision, 'MXN')],
+                       ['', 'Total horas extras', '', '', '', '', '', formatoMoneda(hePDF.total + hePDF.comision, 'MXN')]],
+                startY: y + 11 * s,
+                margin: margenTabla(margin, anchoUtil),
+                tableWidth: anchoUtil,
+                styles: estilos,
+                headStyles: estiloHead,
+                footStyles: estiloFoot,
+                columnStyles: {
+                  0: { cellWidth: 20 },
+                  1: { cellWidth: 'auto' },
+                  2: { cellWidth: 62 },
+                  3: { cellWidth: 55 },
+                  4: { cellWidth: 38 },
+                  5: { cellWidth: 72 },
+                  6: { cellWidth: 72 },
+                  7: { cellWidth: 62 }
+                },
+                didDrawPage: alNuevaHoja
+              });
+              y = dd.lastAutoTable.finalY + gap;
+            }
+
             // II a V: tablas de código / concepto en dos columnas
             var sep = 12, anchoMitad = (anchoUtil - sep) / 2;
             // El concepto (p. ej. PM-11-VDC-COMISION-VIATICOS-EFECTIVO) se
@@ -15093,9 +15284,19 @@
                 { cod: 'VDC-2', concepto: 'PM-' + mesConceptoPDF + '-VDC-COMISION-VIATICOS-EFECTIVO % TOTAL', monto: cashComision }
               ]), 'PMVDC Total:', cashTotal]
             );
+            // IV en dos partes (Gasolina y Diésel); V y VI juntas.
+            var filasGasolinaPDF = filasPDFPresupuestoSPM(d, 'vdg', 'GASOLINA');
+            var filasDieselPDF = filasPDFPresupuestoSPM(d, 'vdg', 'DIESEL');
+            var sumaFilasPDF = function(fs) { return fs.reduce(function(a, f) { return a + (Number(f.monto) || 0); }, 0); };
             fila(
-              ['IV.- PMVDG — Presupuesto Mes Vale de Gasolina', filasPDFPresupuestoSPM(d, 'vdg'), 'PMVDG Total:', vdgTotal],
-              ['V.- PMACR — Presupuesto Mes Acreedores Diversos', filasPDFPresupuestoSPM(d, 'acr'), 'PMACR Total:', acrTotal]
+              ['IV.1 PMVDG — Vale de Gasolina (Gasolina)', filasGasolinaPDF, 'Total gasolina:', sumaFilasPDF(filasGasolinaPDF)],
+              ['IV.2 PMVDG — Vale de Gasolina (Diésel)', filasDieselPDF, 'Total diésel:', sumaFilasPDF(filasDieselPDF)]
+            );
+            fila(
+              ['V.- PMACR — Presupuesto Mes Acreedores Diversos', filasPDFPresupuestoSPM(d, 'acr'), 'PMACR Total:', acrTotal],
+              ['VI.- PMOTG — Presupuesto Mes Otros Gastos', filasPDFPresupuestoSPM(d, 'otg').concat([
+                { cod: 'OTG', concepto: 'PM-' + mesConceptoPDF + '-OTG-COMISION-EFECTIVO % TOTAL', monto: otgPDF.comision }
+              ]), 'PMOTG Total:', cashOTG]
             );
 
             // Resumen GIE VC
@@ -15107,11 +15308,13 @@
               head: [['Concepto', 'GIE Bancos', 'Toka Connect', 'Cash']],
               body: [
                 ['I.- PMSYS Presupuesto Mes Sueldos y Salarios', fmtCelda(totalTDD), '—', fmtCelda(cashPMSYS)]
-              ].concat(aguPDF ? [['1.1 PMSYS Presupuesto Mes Aguinaldo', fmtCelda(aguTDD), '—', fmtCelda(cashAgu)]] : []).concat([
+              ].concat(aguPDF ? [['1.1 PMSYS Presupuesto Mes Aguinaldo', fmtCelda(aguTDD), '—', fmtCelda(cashAgu)]] : [])
+               .concat(hePDF ? [['1.2 PMSYS Presupuesto Mes Horas Extras', '—', '—', fmtCelda(cashHE)]] : []).concat([
                 ['II.- PMVDC Presupuesto Mes Vale de Caja Toka Connect', '—', fmtCelda(tkcTotal), '—'],
                 ['III.- PMVDC Presupuesto Mes Vale de Caja Cash', '—', '—', fmtCelda(cashTotal)],
                 ['IV.- PMVDG Presupuesto Mes Vale de Gasolina', fmtCelda(vdgTotal), '—', '—'],
-                ['V.- PMACR Presupuesto Mes Acreedores Diversos', fmtCelda(acrTotal), '—', '—']
+                ['V.- PMACR Presupuesto Mes Acreedores Diversos', fmtCelda(acrTotal), '—', '—'],
+                ['VI.- PMOTG Presupuesto Mes Otros Gastos', '—', '—', fmtCelda(cashOTG)]
               ]),
               foot: [['Subtotales', formatoMoneda(presupuestoBancos, 'MXN'), formatoMoneda(presupuestoToka, 'MXN'), formatoMoneda(presupuestoCash, 'MXN')]],
               startY: y + 11 * s,
@@ -21630,6 +21833,18 @@
         document.title = titulo;
       }
 
+      // Departamento(s) del usuario para el encabezado: los de sus permisos
+      // (sin repetir; hasta 3 y «+N» si tiene más).
+      function departamentosUsuarioHeader(u) {
+        var lista = [];
+        ((u && u.permisos) || []).forEach(function(p) {
+          var d = String((p && p.depto) || '').trim();
+          if (d && lista.indexOf(d) === -1) lista.push(d);
+        });
+        if (!lista.length) return '';
+        return lista.slice(0, 3).join(' / ') + (lista.length > 3 ? ' +' + (lista.length - 3) : '');
+      }
+
       function actualizarHeaderLogo() {
         actualizarHeaderEmpresa();
         actualizarTituloPagina();
@@ -21644,8 +21859,11 @@
             var regUsuario = (usuariosDB || []).find(function(u) { return String(u.usuario || '').toUpperCase() === String(actual.usuario || '').toUpperCase(); });
             var nombreMostrar = (regUsuario && regUsuario.nombre_completo && String(regUsuario.nombre_completo).trim()) || actual.usuario;
             var empresaMostrar = ((document.getElementById('headerEmpresaNombreFull') || {}).textContent || '').trim();
-            headerUsuarioRol.textContent = 'Bienvenido ' + nombreMostrar + ' - ' + actual.rol + (empresaMostrar ? ' - ' + empresaMostrar : '');
-            headerUsuarioRol.title = actual.usuario + ' · ' + actual.rol + (empresaMostrar ? ' · ' + empresaMostrar : '');
+            // Departamento del usuario en negritas (22/12/2026).
+            var deptoMostrar = departamentosUsuarioHeader(actual);
+            headerUsuarioRol.innerHTML = escapeHTML('Bienvenido ' + nombreMostrar + ' - ' + actual.rol + (empresaMostrar ? ' - ' + empresaMostrar : '')) +
+              (deptoMostrar ? ' - <b class="header-depto" style="font-weight:800;">' + escapeHTML(deptoMostrar) + '</b>' : '');
+            headerUsuarioRol.title = actual.usuario + ' · ' + actual.rol + (empresaMostrar ? ' · ' + empresaMostrar : '') + (deptoMostrar ? ' · ' + deptoMostrar : '');
           } else {
             headerUsuarioRol.textContent = '';
           }
@@ -21783,6 +22001,99 @@
         window.mostrarMenuMaestro('egresos', 'EGRESOS');
       };
 
+      // ===== CARACTERÍSTICAS AL CATÁLOGO (22/12/2026) =====
+      // Al aprobar la OC el Jefe de Departamento (o al autorizarla directo
+      // el Director sin el paso del Jefe), cada partida del catálogo con
+      // características: si el producto no tiene, se le agregan; si tiene
+      // otras, se liga a la variante con esas características o se crea
+      // una variante nueva (otro producto del mismo proveedor, con su
+      // código PS-xxxxx) para elegirla en las próximas OC.
+      async function aplicarCaracteristicasAlCatalogoOC(oc) {
+        var res = { agregadas: [], variantes: [], ligadas: [], errores: [] };
+        var productos = parsearProductosOC(oc);
+        if (!productos.some(function(p) { return textoCaracteristicas(p.caracteristicas) && p.catalogo_id && !p.caracteristicas_aplicadas; })) return res;
+        try { await cargarProdServ(); } catch (e) { res.errores.push('no se pudo leer el catálogo'); return res; }
+        if (!(prodServCache || []).some(function(x) { return Object.prototype.hasOwnProperty.call(x, 'caracteristicas'); })) {
+          res.errores.push('falta ejecutar en Supabase el SQL caracteristicas_productos.sql');
+          return res;
+        }
+        var cambio = false;
+        for (var i = 0; i < productos.length; i++) {
+          var p = productos[i];
+          var car = textoCaracteristicas(p.caracteristicas);
+          if (!car || !p.catalogo_id || p.caracteristicas_aplicadas) continue;
+          var base = (prodServCache || []).find(function(x) { return String(x.id) === String(p.catalogo_id); });
+          if (!base) continue;
+          var clave = claveCaracteristicas(car);
+          var nombre = base.descripcion + ' [' + car + ']';
+          try {
+            if (!claveCaracteristicas(base.caracteristicas)) {
+              var ru = await supabase.from('productos_servicios').update({ caracteristicas: car, actualizado: new Date().toISOString() }).eq('id', base.id);
+              if (ru.error) throw ru.error;
+              base.caracteristicas = car;
+              res.agregadas.push(nombre);
+            } else if (claveCaracteristicas(base.caracteristicas) !== clave) {
+              var mismoProducto = function(x) {
+                return x.id !== base.id && String(x.proveedor_id || '') === String(base.proveedor_id || '') &&
+                  normalizar(x.descripcion) === normalizar(base.descripcion) &&
+                  normalizar(x.numero_parte || '') === normalizar(base.numero_parte || '') &&
+                  normalizar(x.marca || '') === normalizar(base.marca || '') && normalizar(x.modelo || '') === normalizar(base.modelo || '') &&
+                  (x.tipo || '') === (base.tipo || '');
+              };
+              var existente = (prodServCache || []).find(function(x) { return mismoProducto(x) && claveCaracteristicas(x.caracteristicas) === clave; });
+              if (existente) {
+                p.catalogo_id = String(existente.id);
+                res.ligadas.push(nombre);
+              } else {
+                var nueva = {
+                  proveedor_id: base.proveedor_id, proveedor: base.proveedor, tipo: base.tipo, descripcion: base.descripcion,
+                  numero_parte: base.numero_parte || null, marca: base.marca || null, modelo: base.modelo || null, udm: base.udm || 'PZA',
+                  precio: Number(p.precioUnitario) || Number(base.precio) || 0, moneda: base.moneda || 'MXN',
+                  impuesto_pct: (p.impuesto !== undefined && p.impuesto !== null) ? Number(p.impuesto) || 0 : (Number(base.impuesto_pct) || 0),
+                  activo: true, caracteristicas: car, variante_de: base.variante_de || base.id,
+                  creado_por: (actual && (actual.usuario || actual.u)) || null
+                };
+                var ri = await supabase.from('productos_servicios').insert([nueva]).select().single();
+                if (ri.error && /variante_de/.test(ri.error.message || '')) {
+                  delete nueva.variante_de;
+                  ri = await supabase.from('productos_servicios').insert([nueva]).select().single();
+                }
+                if (ri.error) throw ri.error;
+                var creada = ri.data || {};
+                if (creada.id) {
+                  var codigoPS = 'PS-' + String(creada.id).padStart(5, '0');
+                  await supabase.from('productos_servicios').update({ codigo: codigoPS }).eq('id', creada.id);
+                  creada.codigo = codigoPS;
+                  prodServCache.push(creada);
+                  p.catalogo_id = String(creada.id);
+                }
+                res.variantes.push(nombre + (creada.codigo ? ' (' + creada.codigo + ')' : ''));
+              }
+            }
+            p.caracteristicas_aplicadas = true;
+            cambio = true;
+          } catch (eCar) {
+            console.error('Características al catálogo:', eCar);
+            res.errores.push(base.descripcion + ': ' + ((eCar && eCar.message) || eCar));
+          }
+        }
+        if (cambio) {
+          var rOC = await supabase.from('ordenes').update({ productos: productos }).eq('id', oc.id);
+          if (!rOC.error) oc.productos = productos;
+        }
+        return res;
+      }
+      async function lineaCaracteristicasCatalogoOC(oc) {
+        var r;
+        try { r = await aplicarCaracteristicasAlCatalogoOC(oc); } catch (e) { r = { agregadas: [], variantes: [], ligadas: [], errores: [(e && e.message) || String(e)] }; }
+        var t = '';
+        if (r.agregadas.length) t += '\n🏷️ Características agregadas al producto: ' + r.agregadas.join('; ') + '.';
+        if (r.variantes.length) t += '\n🆕 Variante nueva en el catálogo (para las próximas OC): ' + r.variantes.join('; ') + '.';
+        if (r.ligadas.length) t += '\n🔗 Partida ligada a la variante existente: ' + r.ligadas.join('; ') + '.';
+        if (r.errores.length) t += '\n⚠️ No se pudieron guardar las características en el catálogo: ' + r.errores.join('; ') + '.';
+        return t ? '\n' + t : '';
+      }
+
       window.aprobarJefe = async function(index) {
         var esAdminJefe = esAdminOC(actual);
         if (!actual || (actual.rol !== 'Jefe Departamento' && !esAdminJefe)) return alert('No tienes permiso');
@@ -21815,8 +22126,9 @@
           var { error } = await supabase.from('ordenes').update(updates).eq('id', oc.id);
           if (error) return alert('Error al actualizar OC');
           Object.assign(oc, updates);
+          var lineaCarParidad = await lineaCaracteristicasCatalogoOC(oc);
           render();
-          alert('⏳ OC en USD. Requiere paridad final.');
+          alert('⏳ OC en USD. Requiere paridad final.' + lineaCarParidad);
           window.mostrarMenuMaestro('egresos', 'EGRESOS');
           return;
         }
@@ -21840,10 +22152,11 @@
           var { error } = await supabase.from('ordenes').update(updates).eq('id', oc.id);
           if (error) return alert('Error al actualizar OC');
           Object.assign(oc, updates);
+          var lineaCarAuto = await lineaCaracteristicasCatalogoOC(oc);
           // Aviso a CCHF con el link para subir el comprobante de pago.
           var avisoCCHFJefe = await notificarPagoPendienteCCHF(oc, 'En automático, dentro del ' + obtenerPorcentajeLimite(proyecto) + '% (aprobó el Jefe ' + actual.u + ')');
           render();
-          alert('✅ OC autorizada automáticamente (dentro del ' + obtenerPorcentajeLimite(proyecto) + '%).' + lineaResultadoAvisosTelegram(avisoCCHFJefe, 'a pagos'));
+          alert('✅ OC autorizada automáticamente (dentro del ' + obtenerPorcentajeLimite(proyecto) + '%).' + lineaResultadoAvisosTelegram(avisoCCHFJefe, 'a pagos') + lineaCarAuto);
           window.mostrarMenuMaestro('egresos', 'EGRESOS');
           return;
         }
@@ -21857,6 +22170,7 @@
         var { error } = await supabase.from('ordenes').update(updates).eq('id', oc.id);
         if (error) return alert('Error al actualizar OC');
         Object.assign(oc, updates);
+        var lineaCarDirector = await lineaCaracteristicasCatalogoOC(oc);
 
         try {
           var productos = oc.productos || [];
@@ -21899,7 +22213,7 @@
         }
 
         render();
-        alert((sinProyectoJefe ? '⏳ OC sin proyecto. Enviada al Director General para autorización de pago.' : '⏳ OC supera el ' + obtenerPorcentajeLimite(proyecto) + '%. Enviada a Director para autorización.') + lineaAvisoDirectorTelegram(telegramMessageId));
+        alert((sinProyectoJefe ? '⏳ OC sin proyecto. Enviada al Director General para autorización de pago.' : '⏳ OC supera el ' + obtenerPorcentajeLimite(proyecto) + '%. Enviada a Director para autorización.') + lineaAvisoDirectorTelegram(telegramMessageId) + lineaCarDirector);
         window.mostrarMenuMaestro('egresos', 'EGRESOS');
       };
 
@@ -21938,6 +22252,8 @@
         var { error } = await supabase.from('ordenes').update(updates).eq('id', oc.id);
         if (error) return alert('Error al actualizar OC');
         Object.assign(oc, updates);
+        // Sin el paso del Jefe, las características se aplican aquí.
+        var lineaCarDirecto = autorizaAntesDeJefe ? await lineaCaracteristicasCatalogoOC(oc) : '';
 
         // OC sin proyecto que excede el presupuesto de COMPRAS: al
         // autorizarla, ese presupuesto aumenta en el excedente.
@@ -21975,12 +22291,12 @@
           pendingOcId = null;
           var urlLimpiaAutorizarOC = window.location.origin + window.location.pathname;
           window.history.replaceState({}, '', urlLimpiaAutorizarOC);
-          alert('¡OC aprobada gracias!' + avisoAumentoCompras);
+          alert('¡OC aprobada gracias!' + avisoAumentoCompras + lineaCarDirecto);
           location.reload();
           return;
         }
 
-        alert('✅ OC autorizada' + (actual.rol === 'Director General' ? ' por Director.' : ' por ' + actual.u + '.') + avisoAumentoCompras + lineaResultadoAvisosTelegram(avisoCCHFDirector, 'a pagos'));
+        alert('✅ OC autorizada' + (actual.rol === 'Director General' ? ' por Director.' : ' por ' + actual.u + '.') + avisoAumentoCompras + lineaResultadoAvisosTelegram(avisoCCHFDirector, 'a pagos') + lineaCarDirecto);
         window.mostrarMenuMaestro('egresos', 'EGRESOS');
       };
 
@@ -28931,14 +29247,16 @@
       function resumenMontosSPM(d) {
         // 1.1 Aguinaldo (solo SPM de diciembre que lo incluye), debajo de I.
         var aguResumen = aguinaldoGuardadoSPM(d);
+        var heResumen = horasExtrasGuardadasSPM(d);
         return [
           { etiqueta: 'I.- PMSYS Sueldos y salarios', monto: Number(d.pmsys_total) || 0 }
-        ].concat(aguResumen ? [{ etiqueta: '1.1 PMSYS Aguinaldo', monto: aguResumen.total }] : []).concat([
+        ].concat(aguResumen ? [{ etiqueta: '1.1 PMSYS Aguinaldo', monto: aguResumen.total }] : [])
+         .concat(heResumen ? [{ etiqueta: '1.2 PMSYS Horas extras', monto: heResumen.total }] : []).concat([
           { etiqueta: 'II.- PMVDC Vale de caja Toka Connect', monto: Number(d.pmvdc_total) || 0 },
           { etiqueta: 'III.- PMVDC Vale de caja Cash', monto: Number(d.pmvdc_cash_total) || 0 },
-          { etiqueta: 'IV.- PMVDG Vales de gasolina', monto: Number(d.pmvdg_total) || 0 },
+          { etiqueta: 'IV.- PMVDG Vales de gasolina y diésel', monto: Number(d.pmvdg_total) || 0 },
           { etiqueta: 'V.- PMACR Acreedores diversos', monto: Number(d.pmacr_total) || 0 }
-        ]);
+        ]).concat(otrosGastosGuardadosSPM(d).base > 0 ? [{ etiqueta: 'VI.- PMOTG Otros gastos', monto: otrosGastosGuardadosSPM(d).total }] : []);
       }
 
       function periodoTextoSPM(d) {
@@ -30454,6 +30772,158 @@
         return r;
       };
 
+      // ===== 1.2 PMSYS — PRESUPUESTO MES HORAS EXTRAS (22/12/2026) =====
+      // Se elige al colaborador (catálogo de Colaboradores) y se capturan
+      // sus horas extras. Costo por hora = salario semanal ÷ 7 ÷ 8
+      // (redondeado a centavos). Las primeras 9 horas son dobles (costo ×
+      // 2) y de la 10.ª en adelante, triples (costo × 3). Todo se paga en
+      // efectivo, con la comisión de 6.383% (columna Cash del Resumen GIE
+      // VC). Se guarda en documentos_cxp.presupuesto_detalle.horas_extras.
+      var HORAS_DOBLES_SPM = 9;
+      function calculoHorasExtrasSPM(salarioSemanal, horas) {
+        var costoHora = Math.round((Number(salarioSemanal) || 0) / 7 / 8 * 100) / 100;
+        var h = Math.max(0, Math.round((Number(horas) || 0) * 100) / 100);
+        var dobles = Math.min(h, HORAS_DOBLES_SPM);
+        var triples = Math.round(Math.max(h - HORAS_DOBLES_SPM, 0) * 100) / 100;
+        var importeDobles = Math.round(dobles * costoHora * 2 * 100) / 100;
+        var importeTriples = Math.round(triples * costoHora * 3 * 100) / 100;
+        return { costoHora: costoHora, horas: h, dobles: dobles, triples: triples, importeDobles: importeDobles, importeTriples: importeTriples, total: Math.round((importeDobles + importeTriples) * 100) / 100 };
+      }
+      function textoHorasSPM(h) { return String(Number((Number(h) || 0).toFixed(2))) + ' h'; }
+
+      window.agregarFilaEmpleadoHorasExtras = function(usuario, salario, horas) {
+        var tbody = document.getElementById('cuerpoPMSYSHorasExtras');
+        if (!tbody) return;
+        var fila = document.createElement('tr');
+        fila.innerHTML =
+          '<td class="indice">HE-' + (tbody.children.length + 1) + '</td>' +
+          '<td><input class="he-usuario" type="hidden" value="' + escapeHTML(usuario || '') + '"><span>' + escapeHTML(usuario || '') + '</span></td>' +
+          '<td><input class="he-salario" type="text" readonly value="' + (Math.round((Number(salario) || 0) * 100) / 100).toFixed(2) + '" title="Salario semanal del catálogo de Colaboradores" style="background:var(--gray-100);"></td>' +
+          '<td class="he-costo-hora">$0.00</td>' +
+          '<td><input class="he-horas" type="number" min="0" step="0.5" value="' + (Number(horas) > 0 ? Number(horas) : '') + '" placeholder="0" title="Horas extras del colaborador" oninput="window.recalcularFilaHorasExtras(this)" onchange="window.recalcularFilaHorasExtras(this)"></td>' +
+          '<td class="he-dobles">0 h<br>$0.00</td>' +
+          '<td class="he-triples">0 h<br>$0.00</td>' +
+          '<td class="he-total" style="font-weight:bold;">$0.00</td>' +
+          '<td><button class="danger" onclick="window.eliminarFilaHorasExtras(this)" title="Quitar de horas extras">🗑️</button></td>';
+        tbody.appendChild(fila);
+        window.actualizarListaColaboradoresHorasExtras();
+        window.recalcularFilaHorasExtras(fila);
+      };
+
+      window.recalcularFilaHorasExtras = function(elemento) {
+        var fila = elemento.closest ? elemento.closest('tr') : elemento;
+        if (!fila) return;
+        var c = calculoHorasExtrasSPM(parseNumero((fila.querySelector('.he-salario') || {}).value || '0'), parseFloat((fila.querySelector('.he-horas') || {}).value || '0'));
+        var pon = function(sel, html) { var el = fila.querySelector(sel); if (el) el.innerHTML = html; };
+        pon('.he-costo-hora', formatoMoneda(c.costoHora, 'MXN'));
+        pon('.he-dobles', textoHorasSPM(c.dobles) + '<br>' + formatoMoneda(c.importeDobles, 'MXN'));
+        pon('.he-triples', textoHorasSPM(c.triples) + '<br>' + formatoMoneda(c.importeTriples, 'MXN'));
+        pon('.he-total', formatoMoneda(c.total, 'MXN'));
+        window.recalcularTotalesHorasExtras();
+      };
+
+      function obtenerTotalesHorasExtrasSPM() {
+        var r = { total: 0, comision: 0, empleados: [] };
+        document.querySelectorAll('#cuerpoPMSYSHorasExtras tr').forEach(function(fila) {
+          var usuario = ((fila.querySelector('.he-usuario') || {}).value || '').trim();
+          if (!usuario) return;
+          var salario = Math.round(parseNumero((fila.querySelector('.he-salario') || {}).value || '0') * 100) / 100;
+          var c = calculoHorasExtrasSPM(salario, parseFloat((fila.querySelector('.he-horas') || {}).value || '0'));
+          r.empleados.push({
+            id: 'HE-' + (r.empleados.length + 1), usuario: usuario, salario_semanal: salario, costo_hora: c.costoHora,
+            horas: c.horas, horas_dobles: c.dobles, horas_triples: c.triples,
+            importe_dobles: c.importeDobles, importe_triples: c.importeTriples, total: c.total
+          });
+          r.total += c.total;
+        });
+        r.total = Math.round(r.total * 100) / 100;
+        r.comision = comisionEfectivoSPM(r.total); // todo es efectivo
+        return r;
+      }
+
+      window.recalcularTotalesHorasExtras = function() {
+        var r = obtenerTotalesHorasExtrasSPM();
+        var pon = function(id, v) { var el = document.getElementById(id); if (el) el.textContent = formatoMoneda(v, 'MXN'); };
+        pon('horasExtrasSubtotal', r.total);
+        pon('horasExtrasComision', r.comision);
+        pon('horasExtrasFilaTotal', r.total + r.comision);
+        if (typeof window.recalcularGranTotalSPM === 'function') window.recalcularGranTotalSPM();
+        return r;
+      };
+
+      function reindexarHorasExtras() {
+        document.querySelectorAll('#cuerpoPMSYSHorasExtras tr').forEach(function(fila, i) {
+          var celda = fila.querySelector('.indice');
+          if (celda) celda.textContent = 'HE-' + (i + 1);
+        });
+      }
+
+      window.eliminarFilaHorasExtras = function(boton) {
+        var fila = boton.closest('tr');
+        if (fila) fila.remove();
+        reindexarHorasExtras();
+        window.actualizarListaColaboradoresHorasExtras();
+        window.recalcularTotalesHorasExtras();
+      };
+
+      window.actualizarListaColaboradoresHorasExtras = function() {
+        var lista = document.getElementById('listaColaboradoresHorasExtras');
+        if (!lista) return;
+        var yaAgregados = Array.prototype.map.call(document.querySelectorAll('#cuerpoPMSYSHorasExtras .he-usuario'), function(inp) { return (inp.value || '').toUpperCase(); });
+        var disponibles = usuariosDB.filter(function(u) { return yaAgregados.indexOf((u.usuario || '').toUpperCase()) === -1; });
+        lista.innerHTML = disponibles.slice().sort(function(a, b) { return (a.usuario || '').localeCompare(b.usuario || ''); })
+          .map(function(u) { return '<option value="' + escapeHTML(u.usuario) + '">' + escapeHTML(u.rol || '') + '</option>'; }).join('');
+      };
+
+      window.validarBusquedaColaboradorHorasExtras = function() {
+        var input = document.getElementById('buscarColaboradorHorasExtras');
+        if (!input) return;
+        var valor = input.value.trim().toUpperCase();
+        if (!valor) { input.style.background = ''; return; }
+        var coincide = usuariosDB.some(function(u) { return (u.usuario || '').trim().toUpperCase() === valor; });
+        input.style.background = coincide ? '#e8f7ee' : '#fdecea';
+      };
+
+      window.agregarColaboradorHorasExtrasDesdeBusqueda = async function() {
+        var input = document.getElementById('buscarColaboradorHorasExtras');
+        if (!input) return;
+        var texto = input.value.trim().toUpperCase();
+        if (!texto) {
+          alert('⚠️ Escribe el usuario del colaborador que quieres agregar y elige una coincidencia.');
+          return;
+        }
+        var match = usuariosDB.find(function(u) { return (u.usuario || '').trim().toUpperCase() === texto; });
+        if (!match) {
+          alert('⚠️ No se encontró ese colaborador. Elige una de las coincidencias sugeridas (debe existir en el catálogo de Colaboradores).');
+          return;
+        }
+        var yaAgregado = Array.prototype.some.call(document.querySelectorAll('#cuerpoPMSYSHorasExtras .he-usuario'), function(inp) {
+          return (inp.value || '').toUpperCase() === texto;
+        });
+        if (yaAgregado) {
+          alert('⚠️ Ese colaborador ya está en las horas extras de esta SPM.');
+          return;
+        }
+        var datos = await obtenerDatosUsuarioSPM(match.usuario);
+        if (!(datos.salario > 0)) {
+          alert('⚠️ ' + match.usuario + ' no tiene salario semanal en Colaboradores: el Administrador debe capturarlo para calcular sus horas extras.');
+          return;
+        }
+        window.agregarFilaEmpleadoHorasExtras(match.usuario, datos.salario, 0);
+        input.value = '';
+        input.style.background = '';
+        var filaNueva = document.querySelector('#cuerpoPMSYSHorasExtras tr:last-child .he-horas');
+        if (filaNueva) { try { filaNueva.focus(); } catch (e) {} }
+      };
+
+      // Horas extras guardadas en una SPM (presupuesto_detalle.horas_extras).
+      function horasExtrasGuardadasSPM(d) {
+        var det = d ? parsePresupuestoDetalleSPM(d.presupuesto_detalle) : null;
+        var he = det && det.horas_extras;
+        if (!he || !Array.isArray(he.empleados) || !he.empleados.length) return null;
+        return { empleados: he.empleados, total: Number(he.total) || 0, comision: Number(he.comision) || 0 };
+      }
+
       // Fecha solicitada de pago guardada en una SPM (YYYY-MM-DD) o null.
       function fechaSolicitadaPagoSPM(d) {
         var det = d ? parsePresupuestoDetalleSPM(d.presupuesto_detalle) : null;
@@ -30497,13 +30967,37 @@
           VIATICOS_EFECTIVO: { cod: 'VDC-1', nombre: 'VIÁTICOS EFECTIVO', partes: ['PM-', 'M', '-VDC-', 'U', '-VIATICOS-EFECTIVO'] }
         } },
         vdg: { cuerpo: 'cuerpoPMVDG', usuario: true, titulo: 'PMVDG', recalcular: 'recalcularPMVDG', tipos: {
-          GASOLINA: { cod: 'VDG-1', nombre: 'GASOLINA', partes: ['PM-', 'M', '-VDG-', 'U', '-000'] }
+          GASOLINA: { cod: 'VDG-1', nombre: 'GASOLINA', partes: ['PM-', 'M', '-VDG-', 'U', '-000'] },
+          // Diésel (22/12/2026): su propia tabla; limita los vales de Diesel.
+          DIESEL: { cod: 'VDG-2', nombre: 'DIÉSEL', cuerpo: 'cuerpoPMVDGDiesel', partes: ['PM-', 'M', '-VDG-', 'U', '-DIESEL'] }
         } },
         acr: { cuerpo: 'cuerpoPMACR', recalcular: 'recalcularPMACR', tipos: {
           TDC: { cod: 'ACR-1', nombre: 'TDC', partes: ['PM-', 'M', '-ACR-', 'X1', '-TDC-', 'X2'], marcas: { X2: 'XXXXX' } },
           LDC: { cod: 'ACR-2', nombre: 'LDC', partes: ['PM-', 'M', '-ACR-', 'X1', '-LDC-', 'X2'] }
+        } },
+        // VI.- PMOTG Otros gastos (22/12/2026): en efectivo con comisión.
+        // Gastos médicos, préstamo y finiquito eligen al colaborador (U);
+        // comisiones y vigilancia llevan texto libre (X1), obligatorio si
+        // el renglón tiene monto.
+        otg: { cuerpo: 'cuerpoPMOTG', requiereTexto: true, titulo: 'PMOTG', recalcular: 'recalcularPMOTG', tipos: {
+          // UX = colaborador del catálogo o «✏️ Otro (iniciales)» (22/12/2026).
+          COMISIONES: { cod: 'OTG-1', nombre: 'COMISIONES', partes: ['PM-', 'M', '-OTG-', 'UX', '-COMISIONES'] },
+          GASTOS_MEDICOS: { cod: 'OTG-2', nombre: 'GASTOS MÉDICOS', partes: ['PM-', 'M', '-OTG-', 'U', '-GASTOS MEDICOS'] },
+          VIGILANCIA: { cod: 'OTG-3', nombre: 'VIGILANCIA', partes: ['PM-', 'M', '-OTG-', 'UX', '-VIGILANCIA'] },
+          PRESTAMO: { cod: 'OTG-4', nombre: 'PRÉSTAMO A COLABORADOR', partes: ['PM-', 'M', '-OTG-', 'U', '-PRESTAMO'] },
+          FINIQUITO: { cod: 'OTG-5', nombre: 'FINIQUITO', partes: ['PM-', 'M', '-OTG-', 'U', '-FINIQUITO'] }
         } }
       };
+      // Tablas (tbody) de una sección: la suya y las de sus tipos con
+      // tabla propia (PMVDG Diésel).
+      function cuerposSeccionSPM(sec) {
+        var ids = [sec.cuerpo];
+        Object.keys(sec.tipos).forEach(function(t) { var c = sec.tipos[t].cuerpo; if (c && ids.indexOf(c) === -1) ids.push(c); });
+        return ids;
+      }
+      function filasSeccionSPM(sec) {
+        return document.querySelectorAll(cuerposSeccionSPM(sec).map(function(id) { return '#' + id + ' tr.fila-ppto-spm'; }).join(', '));
+      }
 
       // "PM-MM-...": MM es el número del mes de la SPM (01 a 12). En la
       // captura se toma del campo Mes; en el PDF, del mes guardado.
@@ -30524,7 +31018,7 @@
       };
 
       function valorParteConceptoSPM(parte, valores) {
-        if (parte === 'U') return String((valores && (valores.usuario || valores.x1)) || '').trim().toUpperCase();
+        if (parte === 'U' || parte === 'UX') return String((valores && (valores.usuario || valores.x1)) || '').trim().toUpperCase();
         return String((valores && valores[parte.toLowerCase()]) || '').trim().toUpperCase();
       }
 
@@ -30536,7 +31030,7 @@
         if (!def) return '';
         return def.partes.map(function(p) {
           if (p === 'M') return mesNumero || mesCapturaSPM();
-          if (p === 'U' || p === 'X1' || p === 'X2') {
+          if (p === 'U' || p === 'UX' || p === 'X1' || p === 'X2') {
             return valorParteConceptoSPM(p, valores) || ((def.marcas && def.marcas[p]) || 'XXXX');
           }
           return p;
@@ -30565,16 +31059,19 @@
           acr: [
             { tipo: 'TDC', monto: Number(d.pmacr_1) || 0 },
             { tipo: 'LDC', monto: Number(d.pmacr_2) || 0 }
-          ]
+          ],
+          otg: []
         };
       }
 
       // Renglones de una sección para el PDF: { cod, concepto, monto }.
-      function filasPDFPresupuestoSPM(d, seccion) {
+      // soloTipo: solo los renglones de ese tipo (PMVDG Gasolina / Diésel).
+      function filasPDFPresupuestoSPM(d, seccion, soloTipo) {
         var det = parsePresupuestoDetalleSPM(d.presupuesto_detalle) || detalleLegadoSPM(d);
         var sec = SPM_PPTO_DEF[seccion];
-        var filas = (det[seccion] || []).filter(function(f) { return sec.tipos[f.tipo]; });
-        if (!filas.length) filas = Object.keys(sec.tipos).map(function(t) { return { tipo: t, monto: 0 }; });
+        var tipos = soloTipo ? [soloTipo] : Object.keys(sec.tipos);
+        var filas = (det[seccion] || []).filter(function(f) { return sec.tipos[f.tipo] && tipos.indexOf(f.tipo) !== -1; });
+        if (!filas.length) filas = tipos.map(function(t) { return { tipo: t, monto: 0 }; });
         return filas.map(function(f) {
           return { cod: sec.tipos[f.tipo].cod, concepto: conceptoPresupuestoSPM(seccion, f.tipo, f, numeroMesSPM(d.mes)), monto: Number(f.monto) || 0 };
         });
@@ -30599,7 +31096,7 @@
           tipo = selTipo ? selTipo.value : Object.keys(sec.tipos)[0];
         }
         var def = sec.tipos[tipo];
-        var cuerpo = document.getElementById(sec.cuerpo);
+        var cuerpo = def ? document.getElementById(def.cuerpo || sec.cuerpo) : null;
         if (!def || !cuerpo) return;
         valores = valores || {};
 
@@ -30608,6 +31105,16 @@
           if (p === 'U') {
             return '<select class="ppto-usuario" title="Usuario al que se destina el recurso" style="display:inline-block; width:auto; min-width:96px; padding:4px 6px; margin:0 2px;">' +
               opcionesUsuariosPresupuestoSPM(valorParteConceptoSPM('U', valores)) + '</select>';
+          }
+          if (p === 'UX') {
+            // Colaborador del catálogo o iniciales (opción «✏️ Otro»).
+            var usuarioUX = String(valores.usuario || '').trim().toUpperCase();
+            var textoUX = usuarioUX ? '' : String(valores.x1 || '').trim().toUpperCase();
+            return '<select class="ppto-usuario ppto-ux" title="Colaborador al que se destina, u «Otro» para escribir las iniciales" onchange="window.cambioColaboradorOIniciales(this)" style="display:inline-block; width:auto; min-width:96px; padding:4px 6px; margin:0 2px;">' +
+              opcionesUsuariosPresupuestoSPM(usuarioUX).replace('<option value="">XXXX</option>', '<option value=""' + (textoUX ? '' : ' selected') + '>XXXX</option>') +
+              '<option value="__OTRO__"' + (textoUX ? ' selected' : '') + '>✏️ Otro (iniciales)</option></select>' +
+              '<input class="ppto-x1' + (textoUX ? '' : ' hidden') + '" type="text" maxlength="20" placeholder="INICIALES" value="' + escapeHTML(textoUX) + '"' +
+              ' oninput="this.value = this.value.toUpperCase()" style="display:inline-block; width:84px; padding:4px 6px; margin:0 2px; text-transform:uppercase;">';
           }
           if (p === 'X1' || p === 'X2') {
             var marca = (def.marcas && def.marcas[p]) || 'XXXX';
@@ -30638,6 +31145,15 @@
         if (typeof window[sec.recalcular] === 'function') window[sec.recalcular]();
       };
 
+      window.cambioColaboradorOIniciales = function(sel) {
+        var tr = sel.closest('tr');
+        var inp = tr ? tr.querySelector('.ppto-x1') : null;
+        if (!inp) return;
+        var otro = sel.value === '__OTRO__';
+        inp.classList.toggle('hidden', !otro);
+        if (otro) { try { inp.focus(); } catch (e) {} } else { inp.value = ''; }
+      };
+
       window.eliminarFilaPresupuestoSPM = function(boton) {
         var tr = boton && boton.closest('tr');
         if (!tr) return;
@@ -30650,7 +31166,7 @@
         var sec = SPM_PPTO_DEF[seccion];
         var total = 0;
         if (!sec) return 0;
-        document.querySelectorAll('#' + sec.cuerpo + ' tr.fila-ppto-spm').forEach(function(tr) {
+        filasSeccionSPM(sec).forEach(function(tr) {
           if (tipo && tr.dataset.tipo !== tipo) return;
           total += parseFloat((tr.querySelector('.ppto-monto') || {}).value) || 0;
         });
@@ -30661,8 +31177,7 @@
       function reiniciarPresupuestoSPM() {
         Object.keys(SPM_PPTO_DEF).forEach(function(seccion) {
           var sec = SPM_PPTO_DEF[seccion];
-          var cuerpo = document.getElementById(sec.cuerpo);
-          if (cuerpo) cuerpo.innerHTML = '';
+          cuerposSeccionSPM(sec).forEach(function(id) { var cuerpo = document.getElementById(id); if (cuerpo) cuerpo.innerHTML = ''; });
           Object.keys(sec.tipos).forEach(function(tipo) { window.agregarFilaPresupuestoSPM(seccion, tipo, {}); });
         });
       }
@@ -30671,10 +31186,16 @@
         var det = parsePresupuestoDetalleSPM(d.presupuesto_detalle) || detalleLegadoSPM(d);
         Object.keys(SPM_PPTO_DEF).forEach(function(seccion) {
           var sec = SPM_PPTO_DEF[seccion];
-          var cuerpo = document.getElementById(sec.cuerpo);
-          if (cuerpo) cuerpo.innerHTML = '';
+          cuerposSeccionSPM(sec).forEach(function(id) { var cuerpo = document.getElementById(id); if (cuerpo) cuerpo.innerHTML = ''; });
           var filas = (det[seccion] || []).filter(function(f) { return sec.tipos[f.tipo]; });
-          if (!filas.length) filas = Object.keys(sec.tipos).map(function(t) { return { tipo: t }; });
+          // Cada tabla de la sección (PMVDG Gasolina y Diésel) muestra al
+          // menos un renglón; sin renglones, uno vacío por código.
+          cuerposSeccionSPM(sec).forEach(function(idCuerpo) {
+            var tiposTabla = Object.keys(sec.tipos).filter(function(t) { return (sec.tipos[t].cuerpo || sec.cuerpo) === idCuerpo; });
+            if (!filas.some(function(f) { return tiposTabla.indexOf(f.tipo) !== -1; })) {
+              tiposTabla.forEach(function(t) { filas.push({ tipo: t }); });
+            }
+          });
           filas.forEach(function(f) { window.agregarFilaPresupuestoSPM(seccion, f.tipo, f); });
         });
       }
@@ -30682,26 +31203,33 @@
       // Lee los renglones capturados. Se ignoran los renglones vacíos; en
       // PMVDC Toka todo renglón con monto debe tener usuario.
       function leerPresupuestoDetalleSPM() {
-        var datos = { version: 1, tkc: [], cash: [], vdg: [], acr: [] };
+        var datos = { version: 1, tkc: [], cash: [], vdg: [], acr: [], otg: [] };
         var error = null;
         Object.keys(SPM_PPTO_DEF).forEach(function(seccion) {
           var sec = SPM_PPTO_DEF[seccion];
-          document.querySelectorAll('#' + sec.cuerpo + ' tr.fila-ppto-spm').forEach(function(tr) {
+          filasSeccionSPM(sec).forEach(function(tr) {
             var tipo = tr.dataset.tipo;
             var def = sec.tipos[tipo];
             if (!def) return;
             var monto = parseFloat((tr.querySelector('.ppto-monto') || {}).value) || 0;
             var fila = { tipo: tipo, cod: def.cod, monto: Math.round(monto * 100) / 100 };
             var selU = tr.querySelector('.ppto-usuario');
-            if (selU) fila.usuario = selU.value || '';
+            if (selU) fila.usuario = selU.value === '__OTRO__' ? '' : (selU.value || '');
             var x1 = tr.querySelector('.ppto-x1');
-            if (x1) fila.x1 = x1.value.trim().toUpperCase();
+            if (x1) fila.x1 = (selU && selU.classList.contains('ppto-ux') && selU.value !== '__OTRO__') ? '' : x1.value.trim().toUpperCase();
+            if (selU && selU.classList.contains('ppto-ux') && !fila.x1) delete fila.x1;
             var x2 = tr.querySelector('.ppto-x2');
             if (x2) fila.x2 = x2.value.trim().toUpperCase();
             if (!error && monto < 0) error = 'El monto del renglón ' + def.cod + ' (' + def.nombre + ') no puede ser negativo.';
             if (!monto && !fila.usuario && !fila.x1 && !fila.x2) return;
-            if (!error && sec.usuario && monto > 0 && !fila.usuario) {
+            if (!error && def.partes.indexOf('UX') !== -1 && monto > 0 && !fila.usuario && !fila.x1) {
+              error = 'Elige al colaborador o escribe las iniciales del renglón ' + def.cod + ' (' + def.nombre + ') de ' + sec.titulo + '.';
+            }
+            if (!error && def.partes.indexOf('U') !== -1 && monto > 0 && !fila.usuario) {
               error = 'Elige el usuario del renglón ' + def.cod + ' (' + def.nombre + ') de ' + sec.titulo + ': es a quien se destina ese presupuesto.';
+            }
+            if (!error && sec.requiereTexto && def.partes.indexOf('X1') !== -1 && monto > 0 && !fila.x1) {
+              error = 'Escribe a quién se destina el renglón ' + def.cod + ' (' + def.nombre + ') de ' + sec.titulo + ' (iniciales o nombre).';
             }
             fila.concepto = conceptoPresupuestoSPM(seccion, tipo, fila);
             datos[seccion].push(fila);
@@ -30759,8 +31287,38 @@
         var total = obtenerTotalPMVDG();
         var elTotal = document.getElementById('spmVDGTotal');
         if (elTotal) elTotal.textContent = formatoMoneda(total, 'MXN');
+        var elGas = document.getElementById('spmVDGTotalGasolina');
+        if (elGas) elGas.textContent = formatoMoneda(sumarMontosFilasSPM('vdg', 'GASOLINA'), 'MXN');
+        var elDiesel = document.getElementById('spmVDGTotalDiesel');
+        if (elDiesel) elDiesel.textContent = formatoMoneda(sumarMontosFilasSPM('vdg', 'DIESEL'), 'MXN');
         window.recalcularGranTotalSPM();
         return total;
+      };
+
+      // ===== PMOTG (otros gastos, 22/12/2026) =====
+      // Todo en efectivo: comisión 6.383% sobre la suma de los renglones.
+      function obtenerTotalPMOTG() {
+        var base = Math.round(sumarMontosFilasSPM('otg') * 100) / 100;
+        var comision = comisionEfectivoSPM(base);
+        return { base: base, comision: comision, total: base + comision };
+      }
+      // Otros gastos guardados en una SPM (presupuesto_detalle.otg).
+      function otrosGastosGuardadosSPM(d) {
+        var det = d ? parsePresupuestoDetalleSPM(d.presupuesto_detalle) : null;
+        var filas = (det && Array.isArray(det.otg)) ? det.otg : [];
+        var base = Math.round(filas.reduce(function(a, f) { return a + (Number(f.monto) || 0); }, 0) * 100) / 100;
+        var comision = det && det.otg_comision != null ? Number(det.otg_comision) || 0 : comisionEfectivoSPM(base);
+        return { base: base, comision: comision, total: base + comision, filas: filas };
+      }
+
+      window.recalcularPMOTG = function() {
+        var r = obtenerTotalPMOTG();
+        var elComision = document.getElementById('spmOTGComision');
+        var elTotal = document.getElementById('spmOTGTotal');
+        if (elComision) elComision.textContent = formatoMoneda(r.comision, 'MXN');
+        if (elTotal) elTotal.textContent = formatoMoneda(r.total, 'MXN');
+        window.recalcularGranTotalSPM();
+        return r.total;
       };
 
       // ===== PMACR (acreedores diversos) =====
@@ -30800,14 +31358,16 @@
         var acr = obtenerTotalPMACR();
 
         var agu = obtenerTotalesAguinaldoSPM();
+        var he = obtenerTotalesHorasExtrasSPM();
+        var otg = obtenerTotalPMOTG();
 
-        var granTotal = totalPMSYS + comisionPMSYS + tkc.total + cash.total + vdg + acr + agu.total + agu.comision;
+        var granTotal = totalPMSYS + comisionPMSYS + tkc.total + cash.total + vdg + acr + agu.total + agu.comision + he.total + he.comision + otg.total;
         var elGranTotal = document.getElementById('spmGranTotal');
         if (elGranTotal) elGranTotal.textContent = formatoMoneda(granTotal, 'MXN');
 
         var subBancos = totalTDD + vdg + acr + agu.tdd;
         var subToka = tkc.total;
-        var subCash = totalEfectivo + comisionPMSYS + cash.total + agu.efectivo + agu.comision;
+        var subCash = totalEfectivo + comisionPMSYS + cash.total + agu.efectivo + agu.comision + he.total + he.comision + otg.total;
 
         var setTxt = function(id, val) {
           var el = document.getElementById(id);
@@ -30821,6 +31381,10 @@
         setTxt('resGIEVCr5Bancos', acr);
         setTxt('resGIEVCr6Bancos', agu.tdd);
         setTxt('resGIEVCr6Cash', agu.efectivo + agu.comision);
+        setTxt('resGIEVCr7Cash', he.total + he.comision);
+        setTxt('resGIEVCr8Cash', otg.total);
+        var filaResHE = document.getElementById('resGIEVCFilaHorasExtras');
+        if (filaResHE) filaResHE.classList.toggle('hidden', !he.empleados.length);
         setTxt('resGIEVCSubBancos', subBancos);
         setTxt('resGIEVCSubToka', subToka);
         setTxt('resGIEVCSubCash', subCash);
@@ -30867,6 +31431,12 @@
         window.actualizarListaColaboradoresPMSYS();
         var cuerpoAguNuevo = document.getElementById('cuerpoPMSYSAguinaldo');
         if (cuerpoAguNuevo) cuerpoAguNuevo.innerHTML = '';
+        var cuerpoHENuevo = document.getElementById('cuerpoPMSYSHorasExtras');
+        if (cuerpoHENuevo) cuerpoHENuevo.innerHTML = '';
+        var buscarHENuevo = document.getElementById('buscarColaboradorHorasExtras');
+        if (buscarHENuevo) { buscarHENuevo.value = ''; buscarHENuevo.style.background = ''; }
+        window.actualizarListaColaboradoresHorasExtras();
+        window.recalcularTotalesHorasExtras();
         var buscarAguNuevo = document.getElementById('buscarColaboradorAguinaldo');
         if (buscarAguNuevo) { buscarAguNuevo.value = ''; buscarAguNuevo.style.background = ''; }
         window.actualizarListaColaboradoresAguinaldo();
@@ -30995,6 +31565,16 @@
         });
         window.actualizarListaColaboradoresAguinaldo();
         window.actualizarSeccionAguinaldoSPM();
+        var cuerpoHEEd = document.getElementById('cuerpoPMSYSHorasExtras');
+        if (cuerpoHEEd) cuerpoHEEd.innerHTML = '';
+        var buscarHEEd = document.getElementById('buscarColaboradorHorasExtras');
+        if (buscarHEEd) { buscarHEEd.value = ''; buscarHEEd.style.background = ''; }
+        var heGuardadas = horasExtrasGuardadasSPM(d);
+        if (heGuardadas) heGuardadas.empleados.forEach(function(emp) {
+          window.agregarFilaEmpleadoHorasExtras(emp.usuario, emp.salario_semanal, emp.horas);
+        });
+        window.actualizarListaColaboradoresHorasExtras();
+        window.recalcularTotalesHorasExtras();
 
         window.recalcularSemanasSPM();
         window.recalcularPMVDC();
@@ -31108,7 +31688,31 @@
             total_efectivo: Math.round(aguinaldo.efectivo * 100) / 100
           };
         }
-        var granTotal = totales.total + totales.comision + tkc.total + cash.total + vdg + acr + aguinaldo.total + aguinaldo.comision;
+        // Horas extras (1.2): efectivo con comisión; se guarda en presupuesto_detalle.
+        var horasExtras = obtenerTotalesHorasExtrasSPM();
+        var heSinHoras = horasExtras.empleados.filter(function(emp) { return !(emp.horas > 0); });
+        if (heSinHoras.length) {
+          if (msg) msg.innerHTML = '<div class="alert">❌ Captura las horas extras de ' + escapeHTML(heSinHoras.map(function(emp) { return emp.usuario; }).join(', ')) + ' (sección 1.2) o quítalo de la tabla.</div>';
+          var inpHE = document.querySelector('#cuerpoPMSYSHorasExtras .he-horas');
+          if (inpHE) { try { inpHE.focus(); } catch (e) {} }
+          return;
+        }
+        if (horasExtras.empleados.length) {
+          detallePpto.horas_extras = {
+            horas_dobles: HORAS_DOBLES_SPM,
+            empleados: horasExtras.empleados,
+            total: horasExtras.total,
+            comision: horasExtras.comision,
+            total_efectivo: horasExtras.total
+          };
+        } else {
+          delete detallePpto.horas_extras;
+        }
+        // Otros gastos (VI.- PMOTG): efectivo con comisión.
+        var otrosGastos = obtenerTotalPMOTG();
+        detallePpto.otg_total = Math.round(otrosGastos.base * 100) / 100;
+        detallePpto.otg_comision = otrosGastos.comision;
+        var granTotal = totales.total + totales.comision + tkc.total + cash.total + vdg + acr + aguinaldo.total + aguinaldo.comision + horasExtras.total + horasExtras.comision + otrosGastos.total;
         if (notaEdicion) {
           detallePpto.ediciones.push({
             fecha: new Date().toISOString(),
@@ -31126,7 +31730,7 @@
         });
         var presupuestoBancos = totalTDD + vdg + acr + aguinaldo.tdd;
         var presupuestoToka = tkc.total;
-        var presupuestoCash = totalEfectivo + totales.comision + cash.total + aguinaldo.efectivo + aguinaldo.comision;
+        var presupuestoCash = totalEfectivo + totales.comision + cash.total + aguinaldo.efectivo + aguinaldo.comision + horasExtras.total + horasExtras.comision + otrosGastos.total;
         // Regla 2 (26/11/2026): TDD y Efectivo por semanas y comisión solo
         // sobre el Efectivo (va en Cash). El PDF la usa para el resumen.
         detallePpto.regla_pmsys = 2;
@@ -31171,7 +31775,8 @@
           pmvdc_cash_1: cash.base,
           pmvdc_cash_comision: cash.comision,
           pmvdc_cash_total: cash.total,
-          pmvdg_1: vdg,
+          // pmvdg_1 = VDG-1 Gasolina; pmvdg_total = gasolina + diésel.
+          pmvdg_1: sumaDetalle('vdg', 'GASOLINA'),
           pmvdg_total: vdg,
           pmacr_1: sumaDetalle('acr', 'TDC'),
           pmacr_2: sumaDetalle('acr', 'LDC'),
@@ -31910,9 +32515,15 @@
         if (modelo && String(modelo).trim()) partes.push('MODELO: ' + String(modelo).trim().toUpperCase());
         return partes.join(' · ');
       }
+      // Características de un producto o partida: mayúsculas, sin espacios
+      // repetidos (22/12/2026).
+      function textoCaracteristicas(t) { return String(t || '').replace(/\s+/g, ' ').trim().toUpperCase(); }
+      function claveCaracteristicas(t) { return normalizar(textoCaracteristicas(t)).replace(/[\s,;.]+/g, ' ').trim(); }
       function etiquetaProdServ(it) {
         var marcaModelo = [it.marca, it.modelo].filter(Boolean).join(' ');
+        var car = textoCaracteristicas(it.caracteristicas);
         return (it.tipo === 'SERVICIO' ? '🛠️ ' : '📦 ') + (it.numero_parte ? it.numero_parte + ' — ' : '') + it.descripcion +
+          (car ? ' [' + (car.length > 60 ? car.slice(0, 57) + '…' : car) + ']' : '') +
           (marcaModelo ? ' (' + marcaModelo + ')' : '') +
           ' · ' + (it.udm || 'PZA') + ' · ' + formatoMoneda(Number(it.precio) || 0, it.moneda || 'MXN');
       }
@@ -32056,7 +32667,7 @@
         var cuerpo = document.getElementById('cuerpoProdServ');
         var msg = document.getElementById('msgProdServ');
         if (msg) msg.innerHTML = '';
-        if (cuerpo) cuerpo.innerHTML = '<tr><td colspan="14">Cargando...</td></tr>';
+        if (cuerpo) cuerpo.innerHTML = '<tr><td colspan="15">Cargando...</td></tr>';
         try {
           var { data: provs, error: e1 } = await supabase.from('proveedores').select('id,nombre,nombre_comercial,activo').order('nombre');
           if (e1) throw e1;
@@ -32147,11 +32758,11 @@
         var q = normalizar((document.getElementById('psBuscar') || {}).value || '');
         var lista = (prodServCache || []).filter(function(it) {
           if (filtroProv && String(it.proveedor_id) !== filtroProv) return false;
-          if (q && [it.descripcion, it.codigo, it.numero_parte, it.marca, it.modelo, it.proveedor].map(normalizar).join(' ').indexOf(q) === -1) return false;
+          if (q && [it.descripcion, it.caracteristicas, it.codigo, it.numero_parte, it.marca, it.modelo, it.proveedor].map(normalizar).join(' ').indexOf(q) === -1) return false;
           return true;
         });
         if (!lista.length) {
-          cuerpo.innerHTML = '<tr><td colspan="14">No hay productos o servicios registrados' + (filtroProv || q ? ' con ese filtro' : '') + '.</td></tr>';
+          cuerpo.innerHTML = '<tr><td colspan="15">No hay productos o servicios registrados' + (filtroProv || q ? ' con ese filtro' : '') + '.</td></tr>';
           return;
         }
         cuerpo.innerHTML = lista.map(function(it) {
@@ -32162,7 +32773,8 @@
             '<td>' + escapeHTML(textoNumeroParte(it.numero_parte)) + '</td>' +
             '<td>' + escapeHTML(it.marca || '—') + '</td>' +
             '<td>' + escapeHTML(it.modelo || '—') + '</td>' +
-            '<td>' + escapeHTML(it.descripcion || '') + '</td>' +
+            '<td>' + escapeHTML(it.descripcion || '') + (it.variante_de ? '<div style="font-size:11px;color:var(--gray-600);">Variante</div>' : '') + '</td>' +
+            '<td>' + escapeHTML(it.caracteristicas || '—') + '</td>' +
             '<td>' + escapeHTML(it.udm || 'PZA') + '</td>' +
             '<td>' + formatoMoneda(Number(it.precio) || 0, it.moneda || 'MXN') + '</td>' +
             '<td>' + escapeHTML(it.moneda || 'MXN') + '</td>' +
@@ -32191,6 +32803,8 @@
         selUdm.value = it ? (it.udm || 'PZA') : 'PZA';
         document.getElementById('psTipo').value = it ? (it.tipo || 'PRODUCTO') : 'PRODUCTO';
         document.getElementById('psDescripcion').value = it ? (it.descripcion || '') : '';
+        var psCar = document.getElementById('psCaracteristicas');
+        if (psCar) psCar.value = it ? (it.caracteristicas || '') : '';
         document.getElementById('psNumeroParte').value = it ? (it.numero_parte || '') : '';
         document.getElementById('psMarca').value = it ? (it.marca || '') : '';
         document.getElementById('psModelo').value = it ? (it.modelo || '') : '';
@@ -32629,8 +33243,17 @@
           impuesto_pct: Number(document.getElementById('psImpuesto').value) || 0,
           activo: document.getElementById('psActivo').checked
         };
+        // Características (22/12/2026; columna de caracteristicas_productos.sql).
+        var caracteristicasPS = textoCaracteristicas((document.getElementById('psCaracteristicas') || {}).value || '');
+        if (caracteristicasPS || (prodServEditandoId && ((prodServCache || []).find(function(x) { return x.id === prodServEditandoId; }) || {}).caracteristicas)) {
+          registro.caracteristicas = caracteristicasPS || null;
+        }
         var idEditadoPS = prodServEditandoId;
         var anteriorPS = idEditadoPS ? Object.assign({}, (prodServCache || []).find(function(x) { return x.id === idEditadoPS; }) || {}) : null;
+        if (registro.caracteristicas !== undefined && prodServCache.length && !prodServCache.some(function(x) { return Object.prototype.hasOwnProperty.call(x, 'caracteristicas'); })) {
+          msg.innerHTML = '<div class="alert">⚠️ Para guardar las características falta ejecutar en Supabase el SQL caracteristicas_productos.sql (agrega la columna).</div>';
+          return;
+        }
         var resultadoSyncPS = null;
         try {
           if (prodServEditandoId) {
@@ -32659,6 +33282,7 @@
           window.cerrarModalProdServ();
           await window.cargarPanelProdServ();
           var msgPanelPS = document.getElementById('msgProdServ');
+          if (msgPanelPS) msgPanelPS.innerHTML = '';
           if (msgPanelPS && resultadoSyncPS) {
             if (resultadoSyncPS.ok) {
               msgPanelPS.innerHTML = '<div class="success-msg" style="padding:8px 10px;border-radius:8px;background:#e8f6ee;color:#1e7a46;">✅ Producto actualizado también en ' +
@@ -32864,28 +33488,144 @@
       function importePartidaSinIVA(cantidad, precio, descuento) {
         return redondear2OC((Number(cantidad) || 0) * (Number(precio) || 0) * (1 - (Number(descuento) || 0) / 100));
       }
-      // partidas: [{ importe (sin IVA), impuesto (%) }]
+      // Retenciones por partida (22/12/2026): RET ISR = monto capturado
+      // (en la moneda de la OC, mayor a 0 y no mayor que el importe de la
+      // partida); RET CED = importe de la partida (sin IVA) × % (de 1 a
+      // 5). Se restan del total: Total OC = Subtotal + IVA − RET ISR −
+      // RET CED (lo que se paga al proveedor; es el montototal).
+      var RET_CED_MIN_OC = 1, RET_CED_MAX_OC = 5;
+      function retencionesPartidaOC(importe, retIsr, retCedPct) {
+        var isr = redondear2OC(Math.max(0, Number(retIsr) || 0));
+        var pct = Math.max(0, Number(retCedPct) || 0);
+        return { isr: isr, cedPct: pct, ced: pct > 0 ? redondear2OC((Number(importe) || 0) * pct / 100) : 0 };
+      }
+      // Error de las retenciones de una partida ('' si están bien).
+      function errorRetencionesPartidaOC(importe, retIsrMarcada, retIsr, retCedMarcada, retCedPct) {
+        if (retIsrMarcada) {
+          var isr = Number(retIsr) || 0;
+          if (!(isr > 0)) return 'captura el monto de RET ISR';
+          if (isr > redondear2OC(importe) + 0.004) return 'RET ISR no puede ser mayor que el importe de la partida';
+        }
+        if (retCedMarcada) {
+          var pct = Number(retCedPct);
+          if (!(pct >= RET_CED_MIN_OC && pct <= RET_CED_MAX_OC)) return 'RET CED debe ser de ' + RET_CED_MIN_OC + ' a ' + RET_CED_MAX_OC + '%';
+        }
+        return '';
+      }
+      // partidas: [{ importe (sin IVA), impuesto (%), retIsr (monto), retCedPct (%) }]
       function resumenImportesOC(partidas) {
-        var subtotal = 0, ivaSinRedondear = 0, tasas = {};
+        var subtotal = 0, ivaSinRedondear = 0, tasas = {}, retIsr = 0, retCedSinRedondear = 0, tasasCed = {};
         (partidas || []).forEach(function(pt) {
           var imp = redondear2OC(pt.importe);
           var tasa = Number(pt.impuesto) || 0;
           subtotal += imp;
           ivaSinRedondear += imp * tasa / 100;
           tasas[tasa] = true;
+          var ret = retencionesPartidaOC(imp, pt.retIsr, pt.retCedPct);
+          retIsr += ret.isr;
+          if (ret.cedPct > 0) { retCedSinRedondear += imp * ret.cedPct / 100; tasasCed[ret.cedPct] = true; }
         });
         subtotal = redondear2OC(subtotal);
         var iva = redondear2OC(ivaSinRedondear);
+        retIsr = redondear2OC(retIsr);
+        var retCed = redondear2OC(retCedSinRedondear);
         var listaTasas = Object.keys(tasas);
-        return { subtotal: subtotal, iva: iva, total: redondear2OC(subtotal + iva), tasaUnica: listaTasas.length === 1 ? Number(listaTasas[0]) : null };
+        var listaCed = Object.keys(tasasCed);
+        return {
+          subtotal: subtotal, iva: iva, retIsr: retIsr, retCed: retCed,
+          total: redondear2OC(subtotal + iva - retIsr - retCed),
+          tasaUnica: listaTasas.length === 1 ? Number(listaTasas[0]) : null,
+          tasaCedUnica: listaCed.length === 1 ? Number(listaCed[0]) : null
+        };
       }
       function partidasOCSinIVA(productos) {
         return (productos || []).map(function(pr) {
-          return { importe: importePartidaSinIVA(pr.cantidad, pr.precioUnitario, pr.descuento), impuesto: Number(pr.impuesto) || 0 };
+          return { importe: importePartidaSinIVA(pr.cantidad, pr.precioUnitario, pr.descuento), impuesto: Number(pr.impuesto) || 0, retIsr: Number(pr.ret_isr) || 0, retCedPct: Number(pr.ret_ced_pct) || 0 };
         });
+      }
+      // Línea de retenciones de la partida en el PDF («RET ISR: $X · RET CED 2%: $Y»).
+      function textoRetencionesPartidaPDF(p, moneda) {
+        var imp = importePartidaSinIVA(p.cantidad, p.precioUnitario, p.descuento);
+        var ret = retencionesPartidaOC(imp, p.ret_isr, p.ret_ced_pct);
+        var partes = [];
+        if (ret.isr > 0) partes.push('RET ISR: ' + formatoMoneda(ret.isr, moneda));
+        if (ret.ced > 0) partes.push('RET CED ' + textoPctRetOC(ret.cedPct) + '%: ' + formatoMoneda(ret.ced, moneda));
+        return partes.length ? '\n' + partes.join('  |  ') : '';
+      }
+      function textoPctRetOC(pct) { return String(Number((Number(pct) || 0).toFixed(2))); }
+      function etiquetaRetCedOC(resumen) {
+        return resumen.tasaCedUnica !== null ? 'RET CED (' + textoPctRetOC(resumen.tasaCedUnica) + '%)' : 'RET CED';
+      }
+      // Celda «Retenciones» de una partida (Crear OC y Editar productos).
+      function celdaRetencionesPartidaOC(retIsr, retCedPct, fnRecalculo) {
+        var isr = Number(retIsr) || 0, ced = Number(retCedPct) || 0;
+        var oc = 'onchange="' + fnRecalculo + '(this)" oninput="' + fnRecalculo + '(this)"';
+        return '<td class="celda-ret"><div class="ret-oc">' +
+          '<label class="ret-op"><input type="checkbox" class="ret-isr-chk"' + (isr > 0 ? ' checked' : '') + ' onchange="window.alternarRetencionOC(this, \'isr\'); ' + fnRecalculo + '(this)"> RET ISR</label>' +
+          '<input class="ret-isr' + (isr > 0 ? '' : ' hidden') + '" type="text" inputmode="decimal" value="' + (isr > 0 ? isr.toFixed(2) : '') + '" placeholder="Monto $" title="Monto de la retención de ISR de esta partida" ' + oc + '>' +
+          '<label class="ret-op"><input type="checkbox" class="ret-ced-chk"' + (ced > 0 ? ' checked' : '') + ' onchange="window.alternarRetencionOC(this, \'ced\'); ' + fnRecalculo + '(this)"> RET CED</label>' +
+          '<input class="ret-ced' + (ced > 0 ? '' : ' hidden') + '" type="number" min="' + RET_CED_MIN_OC + '" max="' + RET_CED_MAX_OC + '" step="0.01" value="' + (ced > 0 ? ced : '') + '" placeholder="% (1 a 5)" title="Porcentaje de la retención cedular (de 1 a 5%) sobre el importe sin IVA" ' + oc + '>' +
+          '<div class="ret-ced-monto"></div>' +
+          '</div></td>';
+      }
+      window.alternarRetencionOC = function(chk, tipo) {
+        var fila = chk.closest('tr');
+        if (!fila) return;
+        var inp = fila.querySelector(tipo === 'isr' ? '.ret-isr' : '.ret-ced');
+        if (!inp) return;
+        inp.classList.toggle('hidden', !chk.checked);
+        if (chk.checked) { try { inp.focus(); } catch (e) {} } else { inp.value = ''; }
+      };
+      // Lee las retenciones de una fila (solo las marcadas).
+      function leerRetencionesFilaOC(fila) {
+        var chkIsr = fila.querySelector('.ret-isr-chk'), chkCed = fila.querySelector('.ret-ced-chk');
+        var inpIsr = fila.querySelector('.ret-isr'), inpCed = fila.querySelector('.ret-ced');
+        var marcadaIsr = !!(chkIsr && chkIsr.checked), marcadaCed = !!(chkCed && chkCed.checked);
+        return {
+          marcadaIsr: marcadaIsr, marcadaCed: marcadaCed,
+          retIsr: marcadaIsr && inpIsr ? (parseNumero(inpIsr.value) || 0) : 0,
+          retCedPct: marcadaCed && inpCed ? (parseFloat(String(inpCed.value).replace(',', '.')) || 0) : 0
+        };
+      }
+      // Muestra el monto de RET CED debajo de su campo.
+      function pintarRetencionesFilaOC(fila, importe, moneda) {
+        var rr = leerRetencionesFilaOC(fila);
+        var cajaCed = fila.querySelector('.ret-ced-monto');
+        if (!cajaCed) return;
+        var err = errorRetencionesPartidaOC(importe, rr.marcadaIsr, rr.retIsr, rr.marcadaCed, rr.retCedPct);
+        var ret = retencionesPartidaOC(importe, rr.retIsr, rr.retCedPct);
+        cajaCed.style.color = err ? 'var(--danger, #c0392b)' : '';
+        cajaCed.textContent = err ? ('⚠️ ' + err.charAt(0).toUpperCase() + err.slice(1)) : (rr.marcadaCed && ret.ced > 0 ? 'RET CED: -$' + formatearNumeroMexico(ret.ced, true) : '');
+      }
+      // Pie de la tabla: renglones de RET ISR y RET CED (solo si hay).
+      function pintarPieRetencionesOC(sufijo, r, formatear) {
+        var filaIsr = document.getElementById('filaRetIsr' + sufijo), filaCed = document.getElementById('filaRetCed' + sufijo);
+        if (filaIsr) filaIsr.classList.toggle('hidden', !(r.retIsr > 0));
+        if (filaCed) filaCed.classList.toggle('hidden', !(r.retCed > 0));
+        var celIsr = document.getElementById('retIsr' + sufijo), celCed = document.getElementById('retCed' + sufijo);
+        if (celIsr) celIsr.textContent = '-' + formatear(r.retIsr);
+        if (celCed) celCed.textContent = '-' + formatear(r.retCed);
+        var etCed = document.getElementById('retCed' + sufijo + 'Etiqueta');
+        if (etCed) etCed.textContent = etiquetaRetCedOC(r) + ':';
       }
       function etiquetaIVAOC(resumen) {
         return resumen.tasaUnica !== null ? 'IVA (' + resumen.tasaUnica.toFixed(2) + '%)' : 'IVA';
+      }
+
+      // Campo «Características» de la partida, debajo de la descripción.
+      function agregarCampoCaracteristicasPartida(fila, valor) {
+        var desc = fila.querySelector('.desc');
+        var celda = desc ? desc.parentNode : null;
+        if (!celda || celda.querySelector('.caract')) return;
+        var ta = document.createElement('textarea');
+        ta.className = 'caract';
+        ta.rows = 1;
+        ta.placeholder = 'Características (opcional)';
+        ta.title = 'Características de esta partida. Al aprobar la OC el Jefe, se agregan al producto o se crea una variante del producto con estas características.';
+        ta.value = textoCaracteristicas(valor);
+        ta.style.cssText = 'margin-top:4px;min-height:30px;font-size:12px;';
+        ta.addEventListener('input', function() { window.autoAjustar(ta); });
+        celda.appendChild(ta);
       }
 
       window.agregarFilaProducto = function(codigo, parte, descripcion, udm, cantidad, precio, descuento, impuesto, itemCatalogo) {
@@ -32913,7 +33653,7 @@
         var idx = tbody.children.length + 1;
         var udmOptions = UDM_LIST.map(function(u) { return '<option value="' + u + '" ' + (u === udm ? 'selected' : '') + '>' + u + '</option>'; }).join('');
         var proyectoPartidaVisible = document.getElementById('ocEsMultiproyecto') && document.getElementById('ocEsMultiproyecto').checked;
-        fila.innerHTML = '<td class="indice">' + idx + '</td><td><input class="codigo" type="text" value="' + codigo.toUpperCase() + '" placeholder="Automático" readonly disabled style="background:var(--gray-100);" title="El código se asigna automáticamente: si el número de parte ya existe en el catálogo se usa ese mismo código (sumará existencia al pagar la OC); si es nuevo, se asigna el siguiente consecutivo."></td><td><input class="part" type="text" value="' + parte.toUpperCase() + '" placeholder="Núm. Parte" oninput="window.actualizarCodigoDesdeParte(this)" onchange="window.actualizarCodigoDesdeParte(this)"></td><td><textarea class="desc" placeholder="Descripción" oninput="window.autoAjustar(this); window.recalcularFila(this)" onchange="window.verificarConflictoParteDescripcion(this)">' + descripcion.toUpperCase() + '</textarea></td><td><input class="cantidad" type="text" value="' + cantidad + '" placeholder="1" onchange="window.recalcularFila(this)" oninput="window.recalcularFila(this)" style="min-width:130px;"></td><td><select class="udm" onchange="window.recalcularFila(this)" style="min-width:100px;width:100px;">' + udmOptions + '</select></td><td><input class="precio" type="text" value="' + precio + '" placeholder="0" onchange="window.recalcularFila(this)" oninput="window.recalcularFila(this)" style="min-width:110px;width:120px;"></td><td><input class="descuento" type="number" value="' + descuento + '" min="0" max="100" step="0.01" placeholder="0" onchange="window.recalcularFila(this)" oninput="window.recalcularFila(this)"></td><td><input class="impuesto" type="number" value="' + impuesto + '" min="0" max="100" step="1" placeholder="0" onchange="window.recalcularFila(this)" oninput="window.recalcularFila(this)"></td><td><input class="importe" type="text" value="0.00" placeholder="0.00" readonly style="min-width:200px;width:210px;"></td><td class="' + (proyectoPartidaVisible ? '' : 'hidden ') + 'col-proyecto-partida"><select class="prod-proyecto" onchange="window.recalcularFila(this)">' + opcionesProyectoPartidaHTML(null) + '</select></td><td><button class="danger" onclick="window.eliminarFilaProducto(this)">🗑️</button></td>';
+        fila.innerHTML = '<td class="indice">' + idx + '</td><td><input class="codigo" type="text" value="' + codigo.toUpperCase() + '" placeholder="Automático" readonly disabled style="background:var(--gray-100);" title="El código se asigna automáticamente: si el número de parte ya existe en el catálogo se usa ese mismo código (sumará existencia al pagar la OC); si es nuevo, se asigna el siguiente consecutivo."></td><td><input class="part" type="text" value="' + parte.toUpperCase() + '" placeholder="Núm. Parte" oninput="window.actualizarCodigoDesdeParte(this)" onchange="window.actualizarCodigoDesdeParte(this)"></td><td><textarea class="desc" placeholder="Descripción" oninput="window.autoAjustar(this); window.recalcularFila(this)" onchange="window.verificarConflictoParteDescripcion(this)">' + descripcion.toUpperCase() + '</textarea></td><td><input class="cantidad" type="text" value="' + cantidad + '" placeholder="1" onchange="window.recalcularFila(this)" oninput="window.recalcularFila(this)" style="min-width:130px;"></td><td><select class="udm" onchange="window.recalcularFila(this)" style="min-width:100px;width:100px;">' + udmOptions + '</select></td><td><input class="precio" type="text" value="' + precio + '" placeholder="0" onchange="window.recalcularFila(this)" oninput="window.recalcularFila(this)" style="min-width:110px;width:120px;"></td><td><input class="descuento" type="number" value="' + descuento + '" min="0" max="100" step="0.01" placeholder="0" onchange="window.recalcularFila(this)" oninput="window.recalcularFila(this)"></td><td><input class="impuesto" type="number" value="' + impuesto + '" min="0" max="100" step="1" placeholder="0" onchange="window.recalcularFila(this)" oninput="window.recalcularFila(this)"></td>' + celdaRetencionesPartidaOC(0, 0, 'window.recalcularFila') + '<td><input class="importe" type="text" value="0.00" placeholder="0.00" readonly style="min-width:200px;width:210px;"></td><td class="' + (proyectoPartidaVisible ? '' : 'hidden ') + 'col-proyecto-partida"><select class="prod-proyecto" onchange="window.recalcularFila(this)">' + opcionesProyectoPartidaHTML(null) + '</select></td><td><button class="danger" onclick="window.eliminarFilaProducto(this)">🗑️</button></td>';
         if (itemCatalogo) {
           // Partida del catálogo: descripción, núm. de parte y UDM quedan
           // fijos; solo se capturan cantidad, precio, descuento e impuesto.
@@ -32934,6 +33674,7 @@
           var selUdmFila = fila.querySelector('.udm');
           if (selUdmFila) { selUdmFila.disabled = true; selUdmFila.style.background = 'var(--gray-100)'; }
         }
+        agregarCampoCaracteristicasPartida(fila, itemCatalogo ? itemCatalogo.caracteristicas : '');
         tbody.appendChild(fila);
         window.recalcularFila(fila);
         window.recalcularTotal();
@@ -32999,6 +33740,7 @@
         if (importeInput) {
           importeInput.value = formatearNumeroMexico(importe, true);
         }
+        pintarRetencionesFilaOC(fila, importe);
         window.recalcularTotal();
       };
 
@@ -33012,10 +33754,12 @@
         filas.forEach(function(fila) {
           var importeInput = fila.querySelector('.importe');
           if (importeInput) {
-            partidas.push({ importe: parseNumero(importeInput.value), impuesto: parseFloat(fila.querySelector('.impuesto') ? fila.querySelector('.impuesto').value : 0) || 0 });
+            var rrFila = leerRetencionesFilaOC(fila);
+            partidas.push({ importe: parseNumero(importeInput.value), impuesto: parseFloat(fila.querySelector('.impuesto') ? fila.querySelector('.impuesto').value : 0) || 0, retIsr: rrFila.retIsr, retCedPct: rrFila.retCedPct });
           }
         });
         var r = resumenImportesOC(partidas);
+        pintarPieRetencionesOC('Productos', r, function(n) { return '$' + formatearNumeroMexico(n, true); });
         var subEl = document.getElementById('subtotalProductos');
         if (subEl) subEl.textContent = '$' + formatearNumeroMexico(r.subtotal, true);
         var ivaEl = document.getElementById('ivaProductos');
@@ -34323,7 +35067,7 @@
         // proveedor de la OC, igual que al elaborarla (10/12/2026).
         if (productosOC.length) {
           productosOC.forEach(function(p) {
-            window.agregarFilaEditarProductosOC(p.codigo, p.parte, p.descripcion, p.udm, p.cantidad, p.precioUnitario, p.descuento, p.impuesto, p.marca, p.modelo, p.catalogo_id);
+            window.agregarFilaEditarProductosOC(p.codigo, p.parte, p.descripcion, p.udm, p.cantidad, p.precioUnitario, p.descuento, p.impuesto, p.marca, p.modelo, p.catalogo_id, p.ret_isr, p.ret_ced_pct, p.caracteristicas);
           });
         }
 
@@ -34406,7 +35150,7 @@
           }
           window.agregarFilaEditarProductosOC(codigoInv, it.numero_parte || '', it.descripcion || '', it.udm || 'PZA', 1, Number(it.precio) || 0, 0,
             (it.impuesto_pct === null || it.impuesto_pct === undefined || it.impuesto_pct === '') ? IMPUESTO_OC_PREDETERMINADO : (Number(it.impuesto_pct) || 0),
-            it.marca || '', it.modelo || '', String(it.id));
+            it.marca || '', it.modelo || '', String(it.id), 0, 0, it.caracteristicas || '');
           if (it.tipo === 'SERVICIO') {
             var ultimaSrv = tbody.lastElementChild;
             if (ultimaSrv) {
@@ -34427,7 +35171,7 @@
         select.value = '';
       };
 
-      window.agregarFilaEditarProductosOC = function(codigo, parte, descripcion, udm, cantidad, precio, descuento, impuesto, marca, modelo, catalogoId) {
+      window.agregarFilaEditarProductosOC = function(codigo, parte, descripcion, udm, cantidad, precio, descuento, impuesto, marca, modelo, catalogoId, retIsr, retCedPct, caracteristicas) {
         codigo = codigo || '';
         parte = parte || '';
         descripcion = descripcion || '';
@@ -34449,6 +35193,7 @@
           '<td><input class="precio" type="text" value="' + precio + '" placeholder="0" onchange="window.recalcularFilaEditarOC(this)" oninput="window.recalcularFilaEditarOC(this)"></td>' +
           '<td><input class="descuento" type="number" value="' + descuento + '" min="0" max="100" step="0.01" placeholder="0" onchange="window.recalcularFilaEditarOC(this)" oninput="window.recalcularFilaEditarOC(this)"></td>' +
           '<td><input class="impuesto" type="number" value="' + impuesto + '" min="0" max="100" step="1" placeholder="0" onchange="window.recalcularFilaEditarOC(this)" oninput="window.recalcularFilaEditarOC(this)"></td>' +
+          celdaRetencionesPartidaOC(retIsr, retCedPct, 'window.recalcularFilaEditarOC') +
           '<td><input class="importe" type="text" value="0.00" placeholder="0.00" readonly></td>' +
           '<td><button class="danger" onclick="window.eliminarFilaEditarProductosOC(this)">🗑️</button></td>';
         fila.dataset.marca = marca || '';
@@ -34459,6 +35204,7 @@
           var celdaDescEd = fila.querySelector('.desc') ? fila.querySelector('.desc').parentNode : null;
           if (celdaDescEd) { var mmEd = document.createElement('div'); mmEd.style.cssText = 'font-size:11px;color:var(--gray-600);margin-top:3px;'; mmEd.textContent = txtMMEd; celdaDescEd.appendChild(mmEd); }
         }
+        agregarCampoCaracteristicasPartida(fila, caracteristicas);
         tbody.appendChild(fila);
         window.recalcularFilaEditarOC(fila);
         window.recalcularTotalEditarOC();
@@ -34486,6 +35232,7 @@
         var importe = importePartidaSinIVA(cantidad, precio, descuento);
         var celdaImporte = fila.querySelector('.importe');
         if (celdaImporte) celdaImporte.value = importe.toFixed(2);
+        pintarRetencionesFilaOC(fila, importe);
         window.recalcularTotalEditarOC();
       };
 
@@ -34493,12 +35240,15 @@
         var filas = document.querySelectorAll('#cuerpoEditarProductosOC tr');
         var partidas = [];
         filas.forEach(function(fila) {
+          var rrEd = leerRetencionesFilaOC(fila);
           partidas.push({
             importe: parseNumero(fila.querySelector('.importe') ? fila.querySelector('.importe').value : '0'),
-            impuesto: parseFloat(fila.querySelector('.impuesto') ? fila.querySelector('.impuesto').value : 0) || 0
+            impuesto: parseFloat(fila.querySelector('.impuesto') ? fila.querySelector('.impuesto').value : 0) || 0,
+            retIsr: rrEd.retIsr, retCedPct: rrEd.retCedPct
           });
         });
         var r = resumenImportesOC(partidas);
+        pintarPieRetencionesOC('EditarProductosOC', r, function(n) { return formatoMoneda(n, 'MXN'); });
         var celdaSub = document.getElementById('subtotalEditarProductosOC');
         if (celdaSub) celdaSub.textContent = formatoMoneda(r.subtotal, 'MXN');
         var celdaIva = document.getElementById('ivaEditarProductosOC');
@@ -34566,12 +35316,17 @@
 
         var productosNuevos = [];
         var invalido = false;
-        filas.forEach(function(fila) {
+        var errorRetencionEd = '';
+        filas.forEach(function(fila, iFilaEd) {
           var descripcion = (fila.querySelector('.desc') ? fila.querySelector('.desc').value : '').trim().toUpperCase();
           var cantidad = parseNumero(fila.querySelector('.cantidad') ? fila.querySelector('.cantidad').value : '0');
           var precioUnitario = parseNumero(fila.querySelector('.precio') ? fila.querySelector('.precio').value : '0');
           var importe = parseNumero(fila.querySelector('.importe') ? fila.querySelector('.importe').value : '0');
           if (!descripcion || cantidad <= 0 || precioUnitario <= 0) invalido = true;
+          var rrGuardar = leerRetencionesFilaOC(fila);
+          var errRetEd = errorRetencionesPartidaOC(importe, rrGuardar.marcadaIsr, rrGuardar.retIsr, rrGuardar.marcadaCed, rrGuardar.retCedPct);
+          if (errRetEd && !errorRetencionEd) errorRetencionEd = 'Partida ' + (iFilaEd + 1) + ': ' + errRetEd + '.';
+          var retGuardar = retencionesPartidaOC(importe, rrGuardar.retIsr, rrGuardar.retCedPct);
           var codigoFila = (fila.querySelector('.codigo') ? fila.querySelector('.codigo').value : '').trim().toUpperCase();
           var parteFila = numeroParteReal(fila.querySelector('.part') ? fila.querySelector('.part').value : '');
           var udmFila = fila.querySelector('.udm') ? fila.querySelector('.udm').value : 'PZA';
@@ -34591,18 +35346,26 @@
             descuento: parseFloat(fila.querySelector('.descuento') ? fila.querySelector('.descuento').value : 0) || 0,
             impuesto: parseFloat(fila.querySelector('.impuesto') ? fila.querySelector('.impuesto').value : 0) || 0,
             importe: importe,
+            ret_isr: retGuardar.isr,
+            ret_ced_pct: retGuardar.cedPct,
+            ret_ced: retGuardar.ced,
             proyecto: proyectoPrevioDe(codigoFila, parteFila, descripcion),
             marca: fila.dataset.marca || null,
             modelo: fila.dataset.modelo || null,
-            catalogo_id: (fila.dataset.catalogoId && fila.dataset.catalogoId.indexOf('inv:') !== 0) ? fila.dataset.catalogoId : null
+            catalogo_id: (fila.dataset.catalogoId && fila.dataset.catalogoId.indexOf('inv:') !== 0) ? fila.dataset.catalogoId : null,
+            caracteristicas: textoCaracteristicas((fila.querySelector('.caract') || {}).value || '')
           });
         });
         if (invalido) {
           if (msg) msg.innerHTML = '<div class="alert">❌ Revisa los productos: descripción, cantidad y precio deben ser válidos.</div>';
           return;
         }
-        // Total = subtotal (importes sin IVA) + IVA de cada partida.
-        var nuevoTotal = resumenImportesOC(productosNuevos.map(function(pn) { return { importe: pn.importe, impuesto: pn.impuesto }; })).total;
+        if (errorRetencionEd) {
+          if (msg) msg.innerHTML = '<div class="alert">❌ Revisa las retenciones. ' + escapeHTML(errorRetencionEd) + '</div>';
+          return;
+        }
+        // Total = subtotal (importes sin IVA) + IVA de cada partida − retenciones.
+        var nuevoTotal = resumenImportesOC(productosNuevos.map(function(pn) { return { importe: pn.importe, impuesto: pn.impuesto, retIsr: pn.ret_isr, retCedPct: pn.ret_ced_pct }; })).total;
         var tipoCambio = oc.tipocambio || 1;
         var nuevoMontoMXN = oc.moneda === 'USD' ? nuevoTotal * tipoCambio : nuevoTotal;
 
@@ -39798,13 +40561,18 @@
 
         var productos = [];
         var productoInvalido = false;
+        var errorRetencionOC = '';
         var gastoPorProyectoPartida = {};
-        filas.forEach(function(fila) {
+        filas.forEach(function(fila, iFila) {
           var descripcion = (fila.querySelector('.desc') ? fila.querySelector('.desc').value : '').trim().toUpperCase();
           var cantidad = parseNumero(fila.querySelector('.cantidad') ? fila.querySelector('.cantidad').value : '0');
           var precioUnitario = parseNumero(fila.querySelector('.precio') ? fila.querySelector('.precio').value : '0');
           var importe = parseNumero(fila.querySelector('.importe') ? fila.querySelector('.importe').value : '0');
           if (!descripcion || cantidad <= 0 || precioUnitario <= 0) { productoInvalido = true; }
+          var rrCrear = leerRetencionesFilaOC(fila);
+          var errRet = errorRetencionesPartidaOC(importe, rrCrear.marcadaIsr, rrCrear.retIsr, rrCrear.marcadaCed, rrCrear.retCedPct);
+          if (errRet && !errorRetencionOC) errorRetencionOC = 'Partida ' + (iFila + 1) + ': ' + errRet + '.';
+          var retCrear = retencionesPartidaOC(importe, rrCrear.retIsr, rrCrear.retCedPct);
           var selProyectoPartida = fila.querySelector('.prod-proyecto');
           var proyectoPartida = (esMultiproyecto && selProyectoPartida && selProyectoPartida.value) ? selProyectoPartida.value : null;
           if (proyectoPartida) {
@@ -39823,16 +40591,25 @@
             descuento: parseFloat(fila.querySelector('.descuento') ? fila.querySelector('.descuento').value : 0) || 0,
             impuesto: parseFloat(fila.querySelector('.impuesto') ? fila.querySelector('.impuesto').value : 0) || 0,
             importe: importe,
+            // Retenciones de la partida (22/12/2026).
+            ret_isr: retCrear.isr,
+            ret_ced_pct: retCrear.cedPct,
+            ret_ced: retCrear.ced,
             proyecto: proyectoPartida,
             marca: fila.dataset.marca || null,
             modelo: fila.dataset.modelo || null,
             // Liga la partida con su producto/servicio del catálogo del
             // proveedor: si después se corrige el catálogo, la OC se actualiza.
-            catalogo_id: (fila.dataset.catalogoId && fila.dataset.catalogoId.indexOf('inv:') !== 0) ? fila.dataset.catalogoId : null
+            catalogo_id: (fila.dataset.catalogoId && fila.dataset.catalogoId.indexOf('inv:') !== 0) ? fila.dataset.catalogoId : null,
+            caracteristicas: textoCaracteristicas((fila.querySelector('.caract') || {}).value || '')
           });
         });
         if (productoInvalido) {
           mostrarError('Revisa los productos: descripción, cantidad y precio deben ser válidos.');
+          return null;
+        }
+        if (errorRetencionOC) {
+          mostrarError('Revisa las retenciones. ' + errorRetencionOC);
           return null;
         }
         if (esMultiproyecto) {
@@ -40951,7 +41728,10 @@
 
         var bottomBodyPadding = 4;
         var altoTerminos = bottomHeaderH + 9 + lineasCondiciones.length * INTERLINEA_OC + 3 + altoCamposCondiciones + bottomBodyPadding;
-        var altoFinanciero = bottomHeaderH + 3 * 14 + bottomBodyPadding;
+        // Renglones de retenciones del resumen financiero (solo si hay).
+        var resumenRetPDF = resumenImportesOC(partidasOCSinIVA(datos.productos));
+        var renglonesRetPDF = (resumenRetPDF.retIsr > 0 ? 1 : 0) + (resumenRetPDF.retCed > 0 ? 1 : 0);
+        var altoFinanciero = bottomHeaderH + 3 * 14 + renglonesRetPDF * 11 + bottomBodyPadding;
         var bottomH = Math.max(altoTerminos, altoFinanciero, 64);
 
         var altoBancarios = alturaCampos(camposBancarios, bottomW - 24);
@@ -40972,7 +41752,7 @@
         var headers = ['#', 'Parte', 'Descripción', 'Cant.', 'UDM', 'Precio', 'Dto.%', 'Imp.%', 'Importe'];
         var rows = datos.productos.map(function(p, i) {
           return [
-            i + 1, textoNumeroParte(p.parte), p.descripcion + (textoMarcaModelo(p.marca, p.modelo) ? '\n' + textoMarcaModelo(p.marca, p.modelo) : ''), formatearNumeroMexico(p.cantidad, false, true), p.udm || 'PZA',
+            i + 1, textoNumeroParte(p.parte), p.descripcion + (textoCaracteristicas(p.caracteristicas) ? '\nCARACTERÍSTICAS: ' + textoCaracteristicas(p.caracteristicas) : '') + (textoMarcaModelo(p.marca, p.modelo) ? '\n' + textoMarcaModelo(p.marca, p.modelo) : '') + textoRetencionesPartidaPDF(p, datos.moneda), formatearNumeroMexico(p.cantidad, false, true), p.udm || 'PZA',
             formatoMoneda(p.precioUnitario, datos.moneda),
             (p.descuento || 0).toFixed(2) + '%',
             (p.impuesto || 0).toFixed(2) + '%',
@@ -41499,6 +42279,16 @@
         yResumen += 11;
         doc.text(etiquetaIVAOC(resumenOC) + ':', bottomX2 + 12, yResumen);
         doc.text(formatoMoneda(iva, datos.moneda), bottomX2 + bottomW - 12, yResumen, { align: 'right' });
+        if (resumenOC.retIsr > 0) {
+          yResumen += 11;
+          doc.text('RET ISR:', bottomX2 + 12, yResumen);
+          doc.text('-' + formatoMoneda(resumenOC.retIsr, datos.moneda), bottomX2 + bottomW - 12, yResumen, { align: 'right' });
+        }
+        if (resumenOC.retCed > 0) {
+          yResumen += 11;
+          doc.text(etiquetaRetCedOC(resumenOC) + ':', bottomX2 + 12, yResumen);
+          doc.text('-' + formatoMoneda(resumenOC.retCed, datos.moneda), bottomX2 + bottomW - 12, yResumen, { align: 'right' });
+        }
         yResumen += 8;
 
         var totalBoxY = yResumen - 2;
@@ -45275,7 +46065,7 @@
         add(['colabTelegram'], 'chatid', 'Chat ID de Telegram');
         // OC
         add(['direccionEntrega'], 'domicilio', 'Dirección de entrega');
-        add(['conceptoOC'], 'texto', 'Concepto');
+        add(['conceptoOC'], 'texto', 'Etiqueta');
         // Notas de la OC: como las descripciones, admiten puntos, comas y
         // caracteres especiales (# / & % $ " ' ...); van en MAYÚSCULAS y
         // sin Ñ ni acentos.
