@@ -7250,7 +7250,7 @@
                   <th style="width:120px;min-width:120px;">Precio Unit.</th>
                   <th style="width:60px;">Dto.%</th>
                   <th style="width:60px;">Imp.%</th>
-                  <th style="min-width:120px;width:130px;">Retenciones</th>
+                  <th style="min-width:120px;width:130px;">Otros impuestos</th>
                   <th style="min-width:200px;width:210px;">Importe</th>
                   <th class="hidden col-proyecto-partida" style="width:150px;min-width:150px;">Proyecto</th>
                   <th style="width:60px;">Acción</th>
@@ -7267,6 +7267,12 @@
                 <tr>
                   <td colspan="10" style="text-align:right;" id="ivaProductosEtiqueta">IVA:</td>
                   <td id="ivaProductos" style="min-width:200px;width:210px;">$0.00</td>
+                  <td class="hidden col-proyecto-partida"></td>
+                  <td></td>
+                </tr>
+                <tr id="filaIshProductos" class="hidden">
+                  <td colspan="10" style="text-align:right;" id="ishProductosEtiqueta">ISH:</td>
+                  <td id="ishProductos" style="min-width:200px;width:210px;">$0.00</td>
                   <td class="hidden col-proyecto-partida"></td>
                   <td></td>
                 </tr>
@@ -8117,7 +8123,7 @@
                 <th style="width:100px;">Precio Unit.</th>
                 <th style="width:60px;">Dto.%</th>
                 <th style="width:60px;">Imp.%</th>
-                <th style="min-width:120px;width:130px;">Retenciones</th>
+                <th style="min-width:120px;width:130px;">Otros impuestos</th>
                 <th style="min-width:150px;">Importe</th>
                 <th style="width:50px;">Acción</th>
               </tr>
@@ -8132,6 +8138,11 @@
               <tr>
                 <td colspan="10" style="text-align:right;" id="ivaEditarProductosOCEtiqueta">IVA:</td>
                 <td id="ivaEditarProductosOC">$0.00</td>
+                <td></td>
+              </tr>
+              <tr id="filaIshEditarProductosOC" class="hidden">
+                <td colspan="10" style="text-align:right;" id="ishEditarProductosOCEtiqueta">ISH:</td>
+                <td id="ishEditarProductosOC">$0.00</td>
                 <td></td>
               </tr>
               <tr id="filaRetIsrEditarProductosOC" class="hidden">
@@ -33493,14 +33504,25 @@
       // partida); RET CED = importe de la partida (sin IVA) × % (de 1 a
       // 5). Se restan del total: Total OC = Subtotal + IVA − RET ISR −
       // RET CED (lo que se paga al proveedor; es el montototal).
+      // ISH (Impuesto Sobre Hospedaje, 22/12/2026): importe de la partida
+      // (sin IVA) × % (de 1 a 10, lo elige el usuario). Es un impuesto
+      // trasladado: se SUMA al total (Total OC = Subtotal + IVA + ISH −
+      // RET ISR − RET CED).
       var RET_CED_MIN_OC = 1, RET_CED_MAX_OC = 5;
-      function retencionesPartidaOC(importe, retIsr, retCedPct) {
+      var ISH_MIN_OC = 1, ISH_MAX_OC = 10;
+      function retencionesPartidaOC(importe, retIsr, retCedPct, ishPct) {
         var isr = redondear2OC(Math.max(0, Number(retIsr) || 0));
         var pct = Math.max(0, Number(retCedPct) || 0);
-        return { isr: isr, cedPct: pct, ced: pct > 0 ? redondear2OC((Number(importe) || 0) * pct / 100) : 0 };
+        var pctIsh = Math.max(0, Number(ishPct) || 0);
+        return { isr: isr, cedPct: pct, ced: pct > 0 ? redondear2OC((Number(importe) || 0) * pct / 100) : 0,
+          ishPct: pctIsh, ish: pctIsh > 0 ? redondear2OC((Number(importe) || 0) * pctIsh / 100) : 0 };
       }
-      // Error de las retenciones de una partida ('' si están bien).
-      function errorRetencionesPartidaOC(importe, retIsrMarcada, retIsr, retCedMarcada, retCedPct) {
+      // Error de las retenciones e ISH de una partida ('' si están bien).
+      function errorRetencionesPartidaOC(importe, retIsrMarcada, retIsr, retCedMarcada, retCedPct, ishMarcada, ishPct) {
+        if (ishMarcada) {
+          var pIsh = Number(ishPct);
+          if (!(pIsh >= ISH_MIN_OC && pIsh <= ISH_MAX_OC)) return 'ISH debe ser de ' + ISH_MIN_OC + ' a ' + ISH_MAX_OC + '%';
+        }
         if (retIsrMarcada) {
           var isr = Number(retIsr) || 0;
           if (!(isr > 0)) return 'captura el monto de RET ISR';
@@ -33514,16 +33536,17 @@
       }
       // partidas: [{ importe (sin IVA), impuesto (%), retIsr (monto), retCedPct (%) }]
       function resumenImportesOC(partidas) {
-        var subtotal = 0, ivaSinRedondear = 0, tasas = {}, retIsr = 0, retCedSinRedondear = 0, tasasCed = {};
+        var subtotal = 0, ivaSinRedondear = 0, tasas = {}, retIsr = 0, retCedSinRedondear = 0, tasasCed = {}, ishSinRedondear = 0, tasasIsh = {};
         (partidas || []).forEach(function(pt) {
           var imp = redondear2OC(pt.importe);
           var tasa = Number(pt.impuesto) || 0;
           subtotal += imp;
           ivaSinRedondear += imp * tasa / 100;
           tasas[tasa] = true;
-          var ret = retencionesPartidaOC(imp, pt.retIsr, pt.retCedPct);
+          var ret = retencionesPartidaOC(imp, pt.retIsr, pt.retCedPct, pt.ishPct);
           retIsr += ret.isr;
           if (ret.cedPct > 0) { retCedSinRedondear += imp * ret.cedPct / 100; tasasCed[ret.cedPct] = true; }
+          if (ret.ishPct > 0) { ishSinRedondear += imp * ret.ishPct / 100; tasasIsh[ret.ishPct] = true; }
         });
         subtotal = redondear2OC(subtotal);
         var iva = redondear2OC(ivaSinRedondear);
@@ -33531,34 +33554,41 @@
         var retCed = redondear2OC(retCedSinRedondear);
         var listaTasas = Object.keys(tasas);
         var listaCed = Object.keys(tasasCed);
+        var ish = redondear2OC(ishSinRedondear);
+        var listaIsh = Object.keys(tasasIsh);
         return {
-          subtotal: subtotal, iva: iva, retIsr: retIsr, retCed: retCed,
-          total: redondear2OC(subtotal + iva - retIsr - retCed),
+          subtotal: subtotal, iva: iva, ish: ish, retIsr: retIsr, retCed: retCed,
+          total: redondear2OC(subtotal + iva + ish - retIsr - retCed),
           tasaUnica: listaTasas.length === 1 ? Number(listaTasas[0]) : null,
-          tasaCedUnica: listaCed.length === 1 ? Number(listaCed[0]) : null
+          tasaCedUnica: listaCed.length === 1 ? Number(listaCed[0]) : null,
+          tasaIshUnica: listaIsh.length === 1 ? Number(listaIsh[0]) : null
         };
       }
       function partidasOCSinIVA(productos) {
         return (productos || []).map(function(pr) {
-          return { importe: importePartidaSinIVA(pr.cantidad, pr.precioUnitario, pr.descuento), impuesto: Number(pr.impuesto) || 0, retIsr: Number(pr.ret_isr) || 0, retCedPct: Number(pr.ret_ced_pct) || 0 };
+          return { importe: importePartidaSinIVA(pr.cantidad, pr.precioUnitario, pr.descuento), impuesto: Number(pr.impuesto) || 0, retIsr: Number(pr.ret_isr) || 0, retCedPct: Number(pr.ret_ced_pct) || 0, ishPct: Number(pr.ish_pct) || 0 };
         });
       }
       // Línea de retenciones de la partida en el PDF («RET ISR: $X · RET CED 2%: $Y»).
       function textoRetencionesPartidaPDF(p, moneda) {
         var imp = importePartidaSinIVA(p.cantidad, p.precioUnitario, p.descuento);
-        var ret = retencionesPartidaOC(imp, p.ret_isr, p.ret_ced_pct);
+        var ret = retencionesPartidaOC(imp, p.ret_isr, p.ret_ced_pct, p.ish_pct);
         var partes = [];
+        if (ret.ish > 0) partes.push('ISH ' + textoPctRetOC(ret.ishPct) + '%: ' + formatoMoneda(ret.ish, moneda));
         if (ret.isr > 0) partes.push('RET ISR: ' + formatoMoneda(ret.isr, moneda));
         if (ret.ced > 0) partes.push('RET CED ' + textoPctRetOC(ret.cedPct) + '%: ' + formatoMoneda(ret.ced, moneda));
         return partes.length ? '\n' + partes.join('  |  ') : '';
       }
       function textoPctRetOC(pct) { return String(Number((Number(pct) || 0).toFixed(2))); }
+      function etiquetaIshOC(resumen) {
+        return resumen.tasaIshUnica !== null ? 'ISH (' + textoPctRetOC(resumen.tasaIshUnica) + '%)' : 'ISH';
+      }
       function etiquetaRetCedOC(resumen) {
         return resumen.tasaCedUnica !== null ? 'RET CED (' + textoPctRetOC(resumen.tasaCedUnica) + '%)' : 'RET CED';
       }
       // Celda «Retenciones» de una partida (Crear OC y Editar productos).
-      function celdaRetencionesPartidaOC(retIsr, retCedPct, fnRecalculo) {
-        var isr = Number(retIsr) || 0, ced = Number(retCedPct) || 0;
+      function celdaRetencionesPartidaOC(retIsr, retCedPct, fnRecalculo, ishPct) {
+        var isr = Number(retIsr) || 0, ced = Number(retCedPct) || 0, pIsh = Number(ishPct) || 0;
         var oc = 'onchange="' + fnRecalculo + '(this)" oninput="' + fnRecalculo + '(this)"';
         return '<td class="celda-ret"><div class="ret-oc">' +
           '<label class="ret-op"><input type="checkbox" class="ret-isr-chk"' + (isr > 0 ? ' checked' : '') + ' onchange="window.alternarRetencionOC(this, \'isr\'); ' + fnRecalculo + '(this)"> RET ISR</label>' +
@@ -33566,12 +33596,15 @@
           '<label class="ret-op"><input type="checkbox" class="ret-ced-chk"' + (ced > 0 ? ' checked' : '') + ' onchange="window.alternarRetencionOC(this, \'ced\'); ' + fnRecalculo + '(this)"> RET CED</label>' +
           '<input class="ret-ced' + (ced > 0 ? '' : ' hidden') + '" type="number" min="' + RET_CED_MIN_OC + '" max="' + RET_CED_MAX_OC + '" step="0.01" value="' + (ced > 0 ? ced : '') + '" placeholder="% (1 a 5)" title="Porcentaje de la retención cedular (de 1 a 5%) sobre el importe sin IVA" ' + oc + '>' +
           '<div class="ret-ced-monto"></div>' +
+          '<label class="ret-op"><input type="checkbox" class="ret-ish-chk"' + (pIsh > 0 ? ' checked' : '') + ' onchange="window.alternarRetencionOC(this, \'ish\'); ' + fnRecalculo + '(this)"> ISH</label>' +
+          '<input class="ret-ish' + (pIsh > 0 ? '' : ' hidden') + '" type="number" min="' + ISH_MIN_OC + '" max="' + ISH_MAX_OC + '" step="0.01" value="' + (pIsh > 0 ? pIsh : '') + '" placeholder="% (1 a 10)" title="Impuesto sobre hospedaje (de 1 a 10%) sobre el importe sin IVA; se suma al total" ' + oc + '>' +
+          '<div class="ret-ish-monto"></div>' +
           '</div></td>';
       }
       window.alternarRetencionOC = function(chk, tipo) {
         var fila = chk.closest('tr');
         if (!fila) return;
-        var inp = fila.querySelector(tipo === 'isr' ? '.ret-isr' : '.ret-ced');
+        var inp = fila.querySelector(tipo === 'isr' ? '.ret-isr' : (tipo === 'ish' ? '.ret-ish' : '.ret-ced'));
         if (!inp) return;
         inp.classList.toggle('hidden', !chk.checked);
         if (chk.checked) { try { inp.focus(); } catch (e) {} } else { inp.value = ''; }
@@ -33581,10 +33614,13 @@
         var chkIsr = fila.querySelector('.ret-isr-chk'), chkCed = fila.querySelector('.ret-ced-chk');
         var inpIsr = fila.querySelector('.ret-isr'), inpCed = fila.querySelector('.ret-ced');
         var marcadaIsr = !!(chkIsr && chkIsr.checked), marcadaCed = !!(chkCed && chkCed.checked);
+        var chkIsh = fila.querySelector('.ret-ish-chk'), inpIsh = fila.querySelector('.ret-ish');
+        var marcadaIsh = !!(chkIsh && chkIsh.checked);
         return {
-          marcadaIsr: marcadaIsr, marcadaCed: marcadaCed,
+          marcadaIsr: marcadaIsr, marcadaCed: marcadaCed, marcadaIsh: marcadaIsh,
           retIsr: marcadaIsr && inpIsr ? (parseNumero(inpIsr.value) || 0) : 0,
-          retCedPct: marcadaCed && inpCed ? (parseFloat(String(inpCed.value).replace(',', '.')) || 0) : 0
+          retCedPct: marcadaCed && inpCed ? (parseFloat(String(inpCed.value).replace(',', '.')) || 0) : 0,
+          ishPct: marcadaIsh && inpIsh ? (parseFloat(String(inpIsh.value).replace(',', '.')) || 0) : 0
         };
       }
       // Muestra el monto de RET CED debajo de su campo.
@@ -33592,10 +33628,12 @@
         var rr = leerRetencionesFilaOC(fila);
         var cajaCed = fila.querySelector('.ret-ced-monto');
         if (!cajaCed) return;
-        var err = errorRetencionesPartidaOC(importe, rr.marcadaIsr, rr.retIsr, rr.marcadaCed, rr.retCedPct);
-        var ret = retencionesPartidaOC(importe, rr.retIsr, rr.retCedPct);
+        var err = errorRetencionesPartidaOC(importe, rr.marcadaIsr, rr.retIsr, rr.marcadaCed, rr.retCedPct, rr.marcadaIsh, rr.ishPct);
+        var ret = retencionesPartidaOC(importe, rr.retIsr, rr.retCedPct, rr.ishPct);
         cajaCed.style.color = err ? 'var(--danger, #c0392b)' : '';
         cajaCed.textContent = err ? ('⚠️ ' + err.charAt(0).toUpperCase() + err.slice(1)) : (rr.marcadaCed && ret.ced > 0 ? 'RET CED: -$' + formatearNumeroMexico(ret.ced, true) : '');
+        var cajaIsh = fila.querySelector('.ret-ish-monto');
+        if (cajaIsh) cajaIsh.textContent = (!err && rr.marcadaIsh && ret.ish > 0) ? 'ISH: +$' + formatearNumeroMexico(ret.ish, true) : '';
       }
       // Pie de la tabla: renglones de RET ISR y RET CED (solo si hay).
       function pintarPieRetencionesOC(sufijo, r, formatear) {
@@ -33607,6 +33645,12 @@
         if (celCed) celCed.textContent = '-' + formatear(r.retCed);
         var etCed = document.getElementById('retCed' + sufijo + 'Etiqueta');
         if (etCed) etCed.textContent = etiquetaRetCedOC(r) + ':';
+        var filaIsh = document.getElementById('filaIsh' + sufijo);
+        if (filaIsh) filaIsh.classList.toggle('hidden', !(r.ish > 0));
+        var celIsh = document.getElementById('ish' + sufijo);
+        if (celIsh) celIsh.textContent = formatear(r.ish || 0);
+        var etIsh = document.getElementById('ish' + sufijo + 'Etiqueta');
+        if (etIsh) etIsh.textContent = etiquetaIshOC(r) + ':';
       }
       function etiquetaIVAOC(resumen) {
         return resumen.tasaUnica !== null ? 'IVA (' + resumen.tasaUnica.toFixed(2) + '%)' : 'IVA';
@@ -33755,7 +33799,7 @@
           var importeInput = fila.querySelector('.importe');
           if (importeInput) {
             var rrFila = leerRetencionesFilaOC(fila);
-            partidas.push({ importe: parseNumero(importeInput.value), impuesto: parseFloat(fila.querySelector('.impuesto') ? fila.querySelector('.impuesto').value : 0) || 0, retIsr: rrFila.retIsr, retCedPct: rrFila.retCedPct });
+            partidas.push({ importe: parseNumero(importeInput.value), impuesto: parseFloat(fila.querySelector('.impuesto') ? fila.querySelector('.impuesto').value : 0) || 0, retIsr: rrFila.retIsr, retCedPct: rrFila.retCedPct, ishPct: rrFila.ishPct });
           }
         });
         var r = resumenImportesOC(partidas);
@@ -35067,7 +35111,7 @@
         // proveedor de la OC, igual que al elaborarla (10/12/2026).
         if (productosOC.length) {
           productosOC.forEach(function(p) {
-            window.agregarFilaEditarProductosOC(p.codigo, p.parte, p.descripcion, p.udm, p.cantidad, p.precioUnitario, p.descuento, p.impuesto, p.marca, p.modelo, p.catalogo_id, p.ret_isr, p.ret_ced_pct, p.caracteristicas);
+            window.agregarFilaEditarProductosOC(p.codigo, p.parte, p.descripcion, p.udm, p.cantidad, p.precioUnitario, p.descuento, p.impuesto, p.marca, p.modelo, p.catalogo_id, p.ret_isr, p.ret_ced_pct, p.caracteristicas, p.ish_pct);
           });
         }
 
@@ -35171,7 +35215,7 @@
         select.value = '';
       };
 
-      window.agregarFilaEditarProductosOC = function(codigo, parte, descripcion, udm, cantidad, precio, descuento, impuesto, marca, modelo, catalogoId, retIsr, retCedPct, caracteristicas) {
+      window.agregarFilaEditarProductosOC = function(codigo, parte, descripcion, udm, cantidad, precio, descuento, impuesto, marca, modelo, catalogoId, retIsr, retCedPct, caracteristicas, ishPct) {
         codigo = codigo || '';
         parte = parte || '';
         descripcion = descripcion || '';
@@ -35193,7 +35237,7 @@
           '<td><input class="precio" type="text" value="' + precio + '" placeholder="0" onchange="window.recalcularFilaEditarOC(this)" oninput="window.recalcularFilaEditarOC(this)"></td>' +
           '<td><input class="descuento" type="number" value="' + descuento + '" min="0" max="100" step="0.01" placeholder="0" onchange="window.recalcularFilaEditarOC(this)" oninput="window.recalcularFilaEditarOC(this)"></td>' +
           '<td><input class="impuesto" type="number" value="' + impuesto + '" min="0" max="100" step="1" placeholder="0" onchange="window.recalcularFilaEditarOC(this)" oninput="window.recalcularFilaEditarOC(this)"></td>' +
-          celdaRetencionesPartidaOC(retIsr, retCedPct, 'window.recalcularFilaEditarOC') +
+          celdaRetencionesPartidaOC(retIsr, retCedPct, 'window.recalcularFilaEditarOC', ishPct) +
           '<td><input class="importe" type="text" value="0.00" placeholder="0.00" readonly></td>' +
           '<td><button class="danger" onclick="window.eliminarFilaEditarProductosOC(this)">🗑️</button></td>';
         fila.dataset.marca = marca || '';
@@ -35244,7 +35288,7 @@
           partidas.push({
             importe: parseNumero(fila.querySelector('.importe') ? fila.querySelector('.importe').value : '0'),
             impuesto: parseFloat(fila.querySelector('.impuesto') ? fila.querySelector('.impuesto').value : 0) || 0,
-            retIsr: rrEd.retIsr, retCedPct: rrEd.retCedPct
+            retIsr: rrEd.retIsr, retCedPct: rrEd.retCedPct, ishPct: rrEd.ishPct
           });
         });
         var r = resumenImportesOC(partidas);
@@ -35324,9 +35368,9 @@
           var importe = parseNumero(fila.querySelector('.importe') ? fila.querySelector('.importe').value : '0');
           if (!descripcion || cantidad <= 0 || precioUnitario <= 0) invalido = true;
           var rrGuardar = leerRetencionesFilaOC(fila);
-          var errRetEd = errorRetencionesPartidaOC(importe, rrGuardar.marcadaIsr, rrGuardar.retIsr, rrGuardar.marcadaCed, rrGuardar.retCedPct);
+          var errRetEd = errorRetencionesPartidaOC(importe, rrGuardar.marcadaIsr, rrGuardar.retIsr, rrGuardar.marcadaCed, rrGuardar.retCedPct, rrGuardar.marcadaIsh, rrGuardar.ishPct);
           if (errRetEd && !errorRetencionEd) errorRetencionEd = 'Partida ' + (iFilaEd + 1) + ': ' + errRetEd + '.';
-          var retGuardar = retencionesPartidaOC(importe, rrGuardar.retIsr, rrGuardar.retCedPct);
+          var retGuardar = retencionesPartidaOC(importe, rrGuardar.retIsr, rrGuardar.retCedPct, rrGuardar.ishPct);
           var codigoFila = (fila.querySelector('.codigo') ? fila.querySelector('.codigo').value : '').trim().toUpperCase();
           var parteFila = numeroParteReal(fila.querySelector('.part') ? fila.querySelector('.part').value : '');
           var udmFila = fila.querySelector('.udm') ? fila.querySelector('.udm').value : 'PZA';
@@ -35349,6 +35393,8 @@
             ret_isr: retGuardar.isr,
             ret_ced_pct: retGuardar.cedPct,
             ret_ced: retGuardar.ced,
+            ish_pct: retGuardar.ishPct,
+            ish: retGuardar.ish,
             proyecto: proyectoPrevioDe(codigoFila, parteFila, descripcion),
             marca: fila.dataset.marca || null,
             modelo: fila.dataset.modelo || null,
@@ -35365,7 +35411,7 @@
           return;
         }
         // Total = subtotal (importes sin IVA) + IVA de cada partida − retenciones.
-        var nuevoTotal = resumenImportesOC(productosNuevos.map(function(pn) { return { importe: pn.importe, impuesto: pn.impuesto, retIsr: pn.ret_isr, retCedPct: pn.ret_ced_pct }; })).total;
+        var nuevoTotal = resumenImportesOC(productosNuevos.map(function(pn) { return { importe: pn.importe, impuesto: pn.impuesto, retIsr: pn.ret_isr, retCedPct: pn.ret_ced_pct, ishPct: pn.ish_pct }; })).total;
         var tipoCambio = oc.tipocambio || 1;
         var nuevoMontoMXN = oc.moneda === 'USD' ? nuevoTotal * tipoCambio : nuevoTotal;
 
@@ -40570,9 +40616,9 @@
           var importe = parseNumero(fila.querySelector('.importe') ? fila.querySelector('.importe').value : '0');
           if (!descripcion || cantidad <= 0 || precioUnitario <= 0) { productoInvalido = true; }
           var rrCrear = leerRetencionesFilaOC(fila);
-          var errRet = errorRetencionesPartidaOC(importe, rrCrear.marcadaIsr, rrCrear.retIsr, rrCrear.marcadaCed, rrCrear.retCedPct);
+          var errRet = errorRetencionesPartidaOC(importe, rrCrear.marcadaIsr, rrCrear.retIsr, rrCrear.marcadaCed, rrCrear.retCedPct, rrCrear.marcadaIsh, rrCrear.ishPct);
           if (errRet && !errorRetencionOC) errorRetencionOC = 'Partida ' + (iFila + 1) + ': ' + errRet + '.';
-          var retCrear = retencionesPartidaOC(importe, rrCrear.retIsr, rrCrear.retCedPct);
+          var retCrear = retencionesPartidaOC(importe, rrCrear.retIsr, rrCrear.retCedPct, rrCrear.ishPct);
           var selProyectoPartida = fila.querySelector('.prod-proyecto');
           var proyectoPartida = (esMultiproyecto && selProyectoPartida && selProyectoPartida.value) ? selProyectoPartida.value : null;
           if (proyectoPartida) {
@@ -40595,6 +40641,8 @@
             ret_isr: retCrear.isr,
             ret_ced_pct: retCrear.cedPct,
             ret_ced: retCrear.ced,
+            ish_pct: retCrear.ishPct,
+            ish: retCrear.ish,
             proyecto: proyectoPartida,
             marca: fila.dataset.marca || null,
             modelo: fila.dataset.modelo || null,
@@ -41730,7 +41778,7 @@
         var altoTerminos = bottomHeaderH + 9 + lineasCondiciones.length * INTERLINEA_OC + 3 + altoCamposCondiciones + bottomBodyPadding;
         // Renglones de retenciones del resumen financiero (solo si hay).
         var resumenRetPDF = resumenImportesOC(partidasOCSinIVA(datos.productos));
-        var renglonesRetPDF = (resumenRetPDF.retIsr > 0 ? 1 : 0) + (resumenRetPDF.retCed > 0 ? 1 : 0);
+        var renglonesRetPDF = (resumenRetPDF.ish > 0 ? 1 : 0) + (resumenRetPDF.retIsr > 0 ? 1 : 0) + (resumenRetPDF.retCed > 0 ? 1 : 0);
         var altoFinanciero = bottomHeaderH + 3 * 14 + renglonesRetPDF * 11 + bottomBodyPadding;
         var bottomH = Math.max(altoTerminos, altoFinanciero, 64);
 
@@ -42279,6 +42327,11 @@
         yResumen += 11;
         doc.text(etiquetaIVAOC(resumenOC) + ':', bottomX2 + 12, yResumen);
         doc.text(formatoMoneda(iva, datos.moneda), bottomX2 + bottomW - 12, yResumen, { align: 'right' });
+        if (resumenOC.ish > 0) {
+          yResumen += 11;
+          doc.text(etiquetaIshOC(resumenOC) + ':', bottomX2 + 12, yResumen);
+          doc.text(formatoMoneda(resumenOC.ish, datos.moneda), bottomX2 + bottomW - 12, yResumen, { align: 'right' });
+        }
         if (resumenOC.retIsr > 0) {
           yResumen += 11;
           doc.text('RET ISR:', bottomX2 + 12, yResumen);
