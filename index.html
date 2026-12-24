@@ -5460,7 +5460,7 @@
             </div>
             <div class="cxc-form-row">
               <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:1;">Salario semanal<input id="colabSalario" type="number" step="0.01" min="0" placeholder="0.00" style="width:100%;margin-top:4px;"></label>
-              <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:1;">TDD BBVA<input id="colabTdd" type="number" step="0.01" min="0" placeholder="0.00" style="width:100%;margin-top:4px;"></label>
+              <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:1;">TDD BBVA (fijo)<input id="colabTdd" type="number" step="0.01" min="0" placeholder="0.00" readonly title="Monto fijo para todos los colaboradores" style="width:100%;margin-top:4px;background:var(--gray-200);"></label>
             </div>
             <div id="msgColaboradorModal"></div>
           </div>
@@ -8463,7 +8463,7 @@
           <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:1;">Fecha final (calculada)<input id="spmFechaFin" type="text" readonly style="width:100%;margin-top:4px;background:var(--gray-200);"></label>
         </div>
         <div class="cxc-form-row">
-          <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:1;">Fecha solicitada de pago *<input id="spmFechaSolicitadaPago" type="date" style="width:100%;margin-top:4px;"></label>
+          <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:1;">Fecha solicitada de pago *<input id="spmFechaSolicitadaPago" type="date" style="width:100%;margin-top:4px;" onchange="window.actualizarFolioSPM()"></label>
         </div>
 
         <div style="margin-top:16px;">
@@ -16487,7 +16487,7 @@
               '<td>' + escapeHTML(u.telefono || '—') + '</td>' +
               '<td>' + escapeHTML(u.email || '—') + '</td>' +
               '<td>' + formatoMoneda(u.salario_semanal || 0, 'MXN') + '</td>' +
-              '<td>' + formatoMoneda(u.tdd_bbva != null ? u.tdd_bbva : TDD_BBVA_DEFAULT, 'MXN') + '</td>' +
+              '<td>' + formatoMoneda(TDD_BBVA_DEFAULT, 'MXN') + '</td>' +
               '<td style="text-align:center;">' +
                 '<button class="btn-hamburguesa" title="Opciones" onclick="window.abrirModalAccionesColaborador(\'' + escapeHTML(u.usuario).replace(/'/g, "\\'") + '\')">' +
                   '<span></span><span></span><span></span>' +
@@ -16566,7 +16566,7 @@
             if (conSalarios) {
               return [u.nombre_completo || '—'].concat(base).concat([
                 formatoMoneda(u.salario_semanal || 0, 'MXN'),
-                formatoMoneda(u.tdd_bbva != null ? u.tdd_bbva : TDD_BBVA_DEFAULT, 'MXN')
+                formatoMoneda(TDD_BBVA_DEFAULT, 'MXN')
               ]);
             }
             return [u.nombre_completo || '—'].concat(base);
@@ -16790,7 +16790,7 @@
         var inputTelegramNuevo = document.getElementById('colabTelegram');
         if (inputTelegramNuevo) inputTelegramNuevo.value = '';
         document.getElementById('colabSalario').value = '';
-        document.getElementById('colabTdd').value = 2205.30;
+        document.getElementById('colabTdd').value = 2436.84;
         document.getElementById('colaboradorModal').classList.add('active');
       };
 
@@ -16811,7 +16811,7 @@
         var telefono = (document.getElementById('colabTelefono').value || '').trim();
         var email = (document.getElementById('colabEmail').value || '').trim();
         var salario = parseFloat(document.getElementById('colabSalario').value) || 0;
-        var tdd = parseFloat(document.getElementById('colabTdd').value) || 0;
+        var tdd = 2436.84; // TDD BBVA fijo para todos los colaboradores (24/12/2026)
 
         if (!usuario || !rol) {
           if (msg) msg.innerHTML = '<div class="alert">❌ Usuario (iniciales) y rol son obligatorios.</div>';
@@ -16928,7 +16928,7 @@
         document.getElementById('colabTelefono').value = u.telefono || '';
         document.getElementById('colabEmail').value = u.email || '';
         document.getElementById('colabSalario').value = u.salario_semanal || 0;
-        document.getElementById('colabTdd').value = (u.tdd_bbva != null ? u.tdd_bbva : 2205.30);
+        document.getElementById('colabTdd').value = 2436.84;
         var inputTelegramEd = document.getElementById('colabTelegram');
         if (inputTelegramEd) {
           inputTelegramEd.value = '';
@@ -29098,7 +29098,11 @@
 
       window.abrirModalAccionesDocumentoCXP = function(id) {
         var d = documentosCXPCache.find(function(x) { return x.id === id; });
-        if (!d) return;
+        if (!d) {
+          alert('⚠️ No se encontró el documento en la lista. Se va a recargar; vuelve a intentarlo.');
+          window.cargarDocumentosCXP();
+          return;
+        }
         accionDocumentoCXPActual = { id: id, accion: null };
         document.getElementById('docCxpAccionesTitulo').textContent = d.codigo || d.tipo;
 
@@ -29147,10 +29151,11 @@
           (actual && actual.rol === 'Jefe Departamento' && d.estado !== 'PAGADA');
         if (btnPagar) btnPagar.style.display = puedeMarcarPagada ? '' : 'none';
 
-        // Eliminar: las SPM no se pueden eliminar nunca, por nadie. VC/VI:
-        // solo ADMIN y Jefe de Departamento.
+        // Eliminar: SPM solo ADMIN (con justificación obligatoria, queda en
+        // la bitácora; 23/12/2026). VC/VI: solo ADMIN y Jefe de Departamento.
         var btnEliminar = document.getElementById('btnAccionDocCxpEliminar');
-        if (btnEliminar) btnEliminar.style.display = puedeEditar ? '' : 'none';
+        var puedeEliminarSPM = esSPM && actual && actual.rol === 'Administrador';
+        if (btnEliminar) btnEliminar.style.display = (puedeEditar || puedeEliminarSPM) ? '' : 'none';
 
         document.querySelectorAll('#docCxpAccionesModal .btn-accion-producto').forEach(function(b) { b.classList.remove('seleccionado'); });
         document.getElementById('docCxpAccionesModal').classList.add('active');
@@ -29177,19 +29182,31 @@
         var id = accionDocumentoCXPActual.id;
         var accion = accionDocumentoCXPActual.accion;
         window.cerrarModalAccionesDocumentoCXP();
-        if (accion === 'pagar') window.marcarPagadoDocumentoCXP(id);
-        else if (accion === 'eliminar') window.eliminarDocumentoCXP(id);
-        else if (accion === 'editar') {
-          var docEditar = documentosCXPCache.find(function(x) { return x.id === id; });
-          if (docEditar && docEditar.tipo === 'SPM') window.abrirEditarSPM(id);
-          else window.editarDocumentoCXP(id);
+        var resultado;
+        try {
+          if (accion === 'pagar') resultado = window.marcarPagadoDocumentoCXP(id);
+          else if (accion === 'eliminar') resultado = window.eliminarDocumentoCXP(id);
+          else if (accion === 'editar') {
+            var docEditar = documentosCXPCache.find(function(x) { return x.id === id; });
+            if (docEditar && docEditar.tipo === 'SPM') resultado = window.abrirEditarSPM(id);
+            else resultado = window.editarDocumentoCXP(id);
+          }
+          else if (accion === 'imprimir') resultado = window.imprimirPDFDocumentoCXP(id);
+          else if (accion === 'previsualizar') resultado = window.imprimirPDFSPM(id, true);
+          else if (accion === 'imprimir_byn') resultado = window.imprimirPDFSPM(id, 'imprimir');
+          else if (accion === 'autorizar') resultado = window.autorizarSPMDirector(id);
+          else if (accion === 'cancelar_director') resultado = window.cancelarSPMDirector(id);
+        } catch (e) {
+          avisarFalloAccionDocumentoCXP(e);
+          return;
         }
-        else if (accion === 'imprimir') window.imprimirPDFDocumentoCXP(id);
-        else if (accion === 'previsualizar') window.imprimirPDFSPM(id, true);
-        else if (accion === 'imprimir_byn') window.imprimirPDFSPM(id, 'imprimir');
-        else if (accion === 'autorizar') window.autorizarSPMDirector(id);
-        else if (accion === 'cancelar_director') window.cancelarSPMDirector(id);
+        if (resultado && typeof resultado.then === 'function') resultado.catch(avisarFalloAccionDocumentoCXP);
       };
+
+      function avisarFalloAccionDocumentoCXP(e) {
+        console.error('Error en la acción del documento:', e);
+        alert('❌ No se pudo completar la acción: ' + ((e && e.message) || e) + '\n\nRecarga la página e inténtalo de nuevo; si sigue, envía una captura de este mensaje.');
+      }
 
       // Autorización de la SPM por el Director General: paso obligatorio
       // entre que el Jefe de Departamento la genera (PENDIENTE) y
@@ -29841,9 +29858,7 @@
 
       window.eliminarDocumentoCXP = async function(id) {
         var dEliminar = documentosCXPCache.find(function(x) { return x.id === id; });
-        if (dEliminar && dEliminar.tipo === 'SPM') {
-          return alert('❌ Las SPM no se pueden eliminar una vez generadas.');
-        }
+        if (dEliminar && dEliminar.tipo === 'SPM') return eliminarSPMAdmin(dEliminar);
         if (!actual || (actual.rol !== 'Administrador' && actual.rol !== 'Jefe Departamento')) {
           return alert('❌ Solo ADMIN o el Jefe de Departamento pueden eliminar este documento.');
         }
@@ -29858,6 +29873,42 @@
           alert('❌ No se pudo eliminar: ' + e.message);
         }
       };
+
+      // Eliminar una SPM (23/12/2026): exclusivo de ADMIN. Pide confirmación
+      // con los datos de la SPM y una justificación obligatoria; la
+      // eliminación queda en la bitácora (bitacora_oc, acción ELIMINADA,
+      // con el código de la SPM).
+      async function eliminarSPMAdmin(d) {
+        if (!actual || actual.rol !== 'Administrador') {
+          return alert('❌ Solo ADMIN puede eliminar una SPM.');
+        }
+        var etiqueta = (d.codigo || ('SPM-' + d.id)) + (d.folio ? ' (' + d.folio + ')' : '');
+        var periodo = [d.mes, d.anio].filter(Boolean).join(' ');
+        var avisoEstado = d.estado === 'PAGADA'
+          ? '\n\n⚠️ Esta SPM ya está PAGADA: al eliminarla deja de contar en los totales y en el tope de los vales de gasolina de ese mes.'
+          : (d.estado === 'AUTORIZADA' ? '\n\n⚠️ Esta SPM ya fue autorizada por el Director.' : '');
+        if (!confirm('¿Eliminar la SPM ' + etiqueta + '?\n\n' +
+          (periodo ? 'Periodo: ' + periodo + '\n' : '') +
+          'Departamento: ' + (mostrarDepto(d.departamento) || '—') + '\n' +
+          'Monto: ' + formatoMoneda(d.monto || 0, d.moneda || 'MXN') + '\n' +
+          'Estado: ' + (d.estado || '—') + avisoEstado + '\n\nEsta acción no se puede deshacer.')) return;
+        var justificacion = pedirJustificacionOC('Justificación de la eliminación de la SPM ' + etiqueta + ' (obligatoria):');
+        if (justificacion === null) return;
+        try {
+          var r = await supabase.from('documentos_cxp').delete().eq('id', d.id).eq('tipo', 'SPM').select('id');
+          if (r.error) throw r.error;
+          if (!r.data || !r.data.length) throw new Error('la base de datos no eliminó la SPM (sin permiso o ya no existe).');
+        } catch (e) {
+          console.error('Error eliminando SPM:', e);
+          return alert('❌ No se pudo eliminar la SPM: ' + (e && e.message ? e.message : e));
+        }
+        await registrarBitacoraOC({ id: null, codigo: etiqueta, moneda: d.moneda || 'MXN' }, 'ELIMINADA', Number(d.monto) || 0, 0,
+          'SPM ELIMINADA [' + [periodo, mostrarDepto(d.departamento), d.estado].filter(Boolean).join(' · ') + ']: ' + justificacion);
+        documentosCXPCache = documentosCXPCache.filter(function(x) { return x.id !== d.id; });
+        window.cargarDocumentosCXP();
+        if (typeof window.actualizarTotalesModulosVales === 'function') window.actualizarTotalesModulosVales();
+        alert('🗑️ SPM ' + etiqueta + ' eliminada.');
+      }
 
       // ============================================================
       // MÓDULO SPM (Solicitud de Presupuesto Mensual) — PMSYS y PMVDC TKC
@@ -29874,9 +29925,13 @@
       // SPM muestre la tasa con la que se calculó.
       var COMISION_PMSYS = 0.06383;
       var COMISION_PMSYS_TEXTO = '6.383%';
-      // TDD BBVA semanal de la SPM: siempre 2,205.30 por colaborador (topado
-      // al salario semanal); TDD BBVA = 2,205.30 × semanas.
-      var TDD_BBVA_DEFAULT = 2205.30; // valor por default de todo colaborador mientras ADMIN no capture otro en Colaboradores
+      // TDD BBVA semanal de la SPM: 2,436.84 para TODOS los colaboradores
+      // desde el 24/12/2026 (antes 2,205.30), topado al salario semanal;
+      // TDD BBVA = TDD semanal × semanas. Aplica a las SPM nuevas y a las
+      // guardadas cuando el ADMIN las edita (las que no se editan conservan
+      // sus montos guardados). El catálogo de Colaboradores muestra y guarda
+      // el mismo monto fijo.
+      var TDD_BBVA_DEFAULT = 2436.84;
       function comisionEfectivoSPM(monto) {
         return Math.round((Number(monto) || 0) * COMISION_PMSYS * 100) / 100;
       }
@@ -30244,27 +30299,33 @@
         }
       }
 
-      // Folio: SPM-(MES)-(VERSIÓN)-EMPRESA-DEPARTAMENTO, usando las
+      // Folio: SPM-(MES)-(VERSIÓN)-EMPRESA-DEPARTAMENTO-(AÑO), usando las
       // abreviaturas del catálogo (igual convención que otros folios).
+      // El AÑO lo marca la fecha solicitada de pago (23/12/2026); mientras
+      // no se captura, se usa el campo Año, y al guardar una SPM nueva el
+      // folio se arma siempre con el año de la fecha de pago.
+      function folioSPMCalculado() {
+        var mes = (document.getElementById('spmMes') || {}).value || '';
+        var version = (document.getElementById('spmVersion') || {}).value || '';
+        var empresa = (document.getElementById('spmEmpresa') || {}).value || '';
+        var departamento = (document.getElementById('spmDepartamento') || {}).value || '';
+        if (!mes || !version || !empresa) return '';
+        var empAbrev = getAbreviaturaEmpresa(empresa) || empresa;
+        var deptoAbrev = departamento ? (getAbreviaturaDepartamento(departamento, empresa) || departamento) : '';
+        // Formato: SPM-(mes en número)-(versión A/B/C)-EMPRESA-(DEPARTAMENTO)-(AÑO de la fecha de pago)
+        var indiceMes = MESES_INDICADOR.indexOf(mes);
+        var mesNumero = indiceMes >= 0 ? String(indiceMes + 1).padStart(2, '0') : mes;
+        var fechaPago = (document.getElementById('spmFechaSolicitadaPago') || {}).value || '';
+        var anioFolio = /^\d{4}-\d{2}-\d{2}$/.test(fechaPago) ? fechaPago.slice(0, 4) : String((document.getElementById('spmAnio') || {}).value || '').trim();
+        return 'SPM-' + mesNumero + '-' + version + '-' + empAbrev + (deptoAbrev ? '-' + deptoAbrev : '') + (anioFolio ? '-' + anioFolio : '');
+      }
+
       window.actualizarFolioSPM = function() {
         if (typeof window.actualizarMesConceptosSPM === 'function') window.actualizarMesConceptosSPM();
         if (typeof window.actualizarSeccionAguinaldoSPM === 'function') window.actualizarSeccionAguinaldoSPM();
         var folioInput = document.getElementById('spmFolio');
         if (!folioInput) return;
-        var mes = document.getElementById('spmMes').value;
-        var version = document.getElementById('spmVersion').value;
-        var empresa = document.getElementById('spmEmpresa').value;
-        var departamento = document.getElementById('spmDepartamento').value;
-        if (!mes || !version || !empresa) {
-          folioInput.value = '';
-          return;
-        }
-        var empAbrev = getAbreviaturaEmpresa(empresa) || empresa;
-        var deptoAbrev = departamento ? (getAbreviaturaDepartamento(departamento, empresa) || departamento) : '';
-        // Formato: SPM-(mes en curso en número)-(versión A/B/C)-EMPRESA-(DEPARTAMENTO)
-        var indiceMes = MESES_INDICADOR.indexOf(mes);
-        var mesNumero = indiceMes >= 0 ? String(indiceMes + 1).padStart(2, '0') : mes;
-        folioInput.value = 'SPM-' + mesNumero + '-' + version + '-' + empAbrev + (deptoAbrev ? '-' + deptoAbrev : '');
+        folioInput.value = folioSPMCalculado();
       };
 
       // Fecha final = fecha de inicio + N semanas (N × 7 días) − 2 días:
@@ -30310,7 +30371,7 @@
       window.agregarFilaEmpleadoPMSYS = function(usuarioPrecargado, salarioPrecargado, tddPrecargado) {
         var tbody = document.getElementById('cuerpoPMSYS');
         var fila = document.createElement('tr');
-        // TDD BBVA semanal fijo de 2,205.30 (petición del 27/11/2026).
+        // TDD BBVA semanal fijo para todos (2,436.84 desde el 24/12/2026).
         fila.dataset.tddBase = TDD_BBVA_DEFAULT;
         fila.innerHTML =
           '<td class="indice">SYS-' + (tbody.children.length + 1) + '</td>' +
@@ -30399,9 +30460,9 @@
 
       // Por cada empleado (desde el 26/11/2026):
       //   Total     = salario semanal × N semanas;
-      //   TDD BBVA  = 2,205.30 × N semanas (TDD semanal fijo desde el
-      //               27/11/2026; topado al salario semanal para no dar
-      //               negativo);
+      //   TDD BBVA  = TDD semanal × N semanas (fijo desde el 27/11/2026;
+      //               2,436.84 desde el 24/12/2026, antes 2,205.30;
+      //               topado al salario semanal para no dar negativo);
       //   Efectivo  = (salario semanal − TDD semanal) × N semanas.
       // Así TDD BBVA + Efectivo = Total. La comisión de 6.383% se calcula
       // solo sobre el Efectivo (igual que la tabla III, PMVDC Cash).
@@ -30518,7 +30579,7 @@
         var tbody = document.getElementById('cuerpoPMSYSAguinaldo');
         if (!tbody) return;
         var fila = document.createElement('tr');
-        // TDD BBVA semanal fijo de 2,205.30 (petición del 27/11/2026).
+        // TDD BBVA semanal fijo para todos (2,436.84 desde el 24/12/2026).
         fila.dataset.tddBase = TDD_BBVA_DEFAULT;
         // Todos los montos de la fila se llenan solos y se pueden cambiar
         // a mano (el Jefe al crear la SPM, el ADMIN al editarla).
@@ -31610,6 +31671,11 @@
         var numSemanas = parseInt(document.getElementById('spmNumSemanas').value, 10) || 0;
         var fechaInicio = document.getElementById('spmFechaInicio').value || null;
         var fechaSolicitadaPago = (document.getElementById('spmFechaSolicitadaPago') || {}).value || '';
+        // SPM nueva: el folio se arma al guardar, con el año de la fecha de pago.
+        if (!spmEdicionId) {
+          var folioNuevo = folioSPMCalculado();
+          if (folioNuevo) document.getElementById('spmFolio').value = folioNuevo;
+        }
         var folio = document.getElementById('spmFolio').value.trim();
 
         if (!empresa || !mes || !anio || !numSemanas || !fechaInicio) {
