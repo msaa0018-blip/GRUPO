@@ -8815,6 +8815,16 @@
       var supabase = window.supabase.createClient(SB_URL, SB_KEY, {
         auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false }
       });
+      // Base de Órdenes de Servicio (proyecto OSR, 26/12/2026): solo el módulo
+      // OS la usa (OS y sus catálogos). Colaboradores, inventario y OC siguen
+      // en la base de arriba. Su sesión la abre la función "sesion_os" con la
+      // sesión de la base de OC (un solo inicio) la primera vez que se entra
+      // al módulo; vive en la memoria de esta pestaña, igual que la de OC.
+      var SB_URL_OS = 'https://znhtimzrvsmgeotzpwbb.supabase.co';
+      var SB_KEY_OS = 'sb_publishable_XyRhN-hQkn3arauXmp3XLA_re5xG6zP';
+      var supabaseOS = window.supabase.createClient(SB_URL_OS, SB_KEY_OS, {
+        auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'extinet-os-auth' }
+      });
 
       var usuariosDB = [];
       var actual = null;
@@ -10617,7 +10627,6 @@
         productos_servicios: function() { programarRefrescoRealtimeCatalogo('productos_servicios'); },
         productos: function() { programarRefrescoRealtimeCatalogo('productos'); programarRefrescoOS(); },
         movimientos_inventario: function() { programarRefrescoRealtimeCatalogo('productos'); },
-        ordenes_servicio: function() { programarRefrescoOS(); },
         clientes: function() { programarRefrescoRealtimeCatalogo('clientes'); },
         almacenes: function() { programarRefrescoRealtimeCatalogo('almacenes'); },
         vehiculos: function() { programarRefrescoRealtimeCatalogo('vehiculos'); },
@@ -36839,6 +36848,63 @@
           return { ok: false, mensaje: e && e.message ? e.message : String(e) };
         }
       }
+      // Sesión de la base de Órdenes de Servicio (26/12/2026): la función
+      // "sesion_os" de esa base confirma la sesión de esta base con la base de
+      // OC y regresa un acceso de un solo uso. Se abre al entrar al módulo OS
+      // (así no carga la otra base quien no la usa) y se vuelve a confirmar
+      // cada 6 horas (la base de OS solo acepta sesiones confirmadas en las
+      // últimas 24 horas y con el usuario activo).
+      var sesionOS = { lista: false, desde: 0, promesa: null, error: '' };
+      var REVALIDAR_SESION_OS_MS = 6 * 60 * 60 * 1000;
+      async function abrirSesionOS(forzar) {
+        if (!forzar && sesionOS.lista && Date.now() - sesionOS.desde < REVALIDAR_SESION_OS_MS) return { ok: true };
+        if (sesionOS.promesa) return sesionOS.promesa;
+        sesionOS.promesa = (async function() {
+          try {
+            var s = supabase.auth && typeof supabase.auth.getSession === 'function' ? await supabase.auth.getSession() : null;
+            var token = s && s.data && s.data.session && s.data.session.access_token;
+            if (!token) throw new Error('no hay sesión del sistema; sal y vuelve a entrar');
+            var r = await supabaseOS.functions.invoke('sesion_os', { body: { token: token } });
+            var datos = r.data;
+            if (r.error) {
+              try { datos = r.error.context && typeof r.error.context.json === 'function' ? await r.error.context.json() : null; } catch (eJson) { datos = null; }
+              if (!datos || !datos.mensaje) throw new Error(r.error.message || 'sin respuesta de la base de OS');
+            }
+            if (!datos || !datos.ok || !datos.sesion) throw new Error((datos && datos.mensaje) || 'la base de OS no dio la sesión');
+            var v = await supabaseOS.auth.verifyOtp({ token_hash: datos.sesion.token_hash, type: datos.sesion.tipo || 'magiclink' });
+            if (v.error || !v.data || !v.data.session) throw new Error((v.error && v.error.message) || 'no se abrió la sesión');
+            sesionOS.lista = true;
+            sesionOS.desde = Date.now();
+            sesionOS.error = '';
+            conectarTiempoRealOS();
+            return { ok: true };
+          } catch (e) {
+            sesionOS.lista = false;
+            sesionOS.error = (e && e.message) || String(e);
+            return { ok: false, mensaje: sesionOS.error };
+          } finally {
+            sesionOS.promesa = null;
+          }
+        })();
+        return sesionOS.promesa;
+      }
+      // Tiempo real de la base de OS: la Bandeja se actualiza sola.
+      var canalOS = null;
+      function conectarTiempoRealOS() {
+        if (canalOS || !supabaseOS || typeof supabaseOS.channel !== 'function') return;
+        try {
+          canalOS = supabaseOS.channel('os-ordenes-servicio')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'ordenes_servicio' }, function() { programarRefrescoOS(); })
+            .subscribe(function(estado) {
+              if (estado === 'CHANNEL_ERROR' || estado === 'TIMED_OUT' || estado === 'CLOSED') {
+                try { supabaseOS.removeChannel(canalOS); } catch (eQuitar) {}
+                canalOS = null;
+                setTimeout(function() { if (sesionOS.lista) conectarTiempoRealOS(); }, 15000);
+              }
+            });
+        } catch (eCanal) { canalOS = null; }
+      }
+
       // Si la sesión se cae (no se pudo renovar), se avisa y se vuelve a entrar.
       if (supabase.auth && typeof supabase.auth.onAuthStateChange === 'function') {
         supabase.auth.onAuthStateChange(function(evento) {
@@ -44771,8 +44837,12 @@
       //   falta.
       // - EN EJECUCIÓN: lo requerido queda apartado (baja lo disponible para
       //   otras OS). TERMINADA: se registra la salida del almacén (función
-      //   os_terminar). CANCELADA: se libera lo apartado.
-      // SQL: ordenes_servicio.sql
+      //   os_salida_inventario en la base de OC). CANCELADA: se libera lo
+      //   apartado.
+      // - Base propia (26/12/2026): las OS y sus catálogos viven en la base
+      //   de Órdenes de Servicio (supabaseOS); productos, almacenes y
+      //   movimientos siguen en la base de OC (supabase).
+      // SQL: os_base_nueva.sql (base de OS) y os_inventario_oc.sql (base de OC).
       // ============================================================
       var OS_EMPRESA = 'GRUPO INDUSTRIAL EXTINGUE';
       var OS_DEPTO = 'SERVICIOS';
@@ -44832,13 +44902,18 @@
 
       // ---------- Carga ----------
       async function cargarDatosOS() {
+        var ses = await abrirSesionOS(false);
+        if (!ses.ok) {
+          osSinTablas = false;
+          throw new Error('no se pudo abrir la sesión de la base de Órdenes de Servicio (' + ses.mensaje + ')');
+        }
         var r = await Promise.all([
-          supabase.from('os_entes').select('*').order('nombre'),
-          supabase.from('os_materiales').select('*').order('nombre'),
-          supabase.from('os_operaciones').select('*').order('nombre'),
-          supabase.from('os_ente_componentes').select('*').order('id'),
-          supabase.from('os_operacion_consumibles').select('*').order('id'),
-          supabase.from('ordenes_servicio').select('*').order('id', { ascending: false }),
+          supabaseOS.from('os_entes').select('*').order('nombre'),
+          supabaseOS.from('os_materiales').select('*').order('nombre'),
+          supabaseOS.from('os_operaciones').select('*').order('nombre'),
+          supabaseOS.from('os_ente_componentes').select('*').order('id'),
+          supabaseOS.from('os_operacion_consumibles').select('*').order('id'),
+          supabaseOS.from('ordenes_servicio').select('*').order('id', { ascending: false }),
           supabase.from('productos').select('id, codigo, descripcion, numero_parte, udm, cantidad, almacen_id, activo').order('descripcion'),
           supabase.from('almacenes').select('id, nombre')
         ]);
@@ -44862,7 +44937,7 @@
       function listaOSAbierta() { var c = document.getElementById('osListaCard'); return !!(c && c.classList.contains('abierta')); }
       function osMensajeErrorCarga(e) {
         return osSinTablas
-          ? 'Falta crear las tablas de Órdenes de servicio: el Administrador debe ejecutar ordenes_servicio.sql en Supabase.'
+          ? 'Falta crear las tablas de Órdenes de servicio: el Administrador debe ejecutar os_base_nueva.sql en la base de Órdenes de Servicio.'
           : 'No se pudieron cargar las órdenes de servicio: ' + escapeHTML((e && e.message) || e);
       }
       // Al entrar al módulo: cuadros Nueva OS (solo SERVICIOS), Bandeja de OS
@@ -45287,13 +45362,13 @@
         try {
           if (osEditando.ente) {
             reg.actualizado_en = new Date().toISOString();
-            var ru = await supabase.from('os_entes').update(reg).eq('id', osEditando.ente);
+            var ru = await supabaseOS.from('os_entes').update(reg).eq('id', osEditando.ente);
             if (ru.error) throw ru.error;
           } else {
             reg.creado_por = usuarioOS();
-            var ri = await supabase.from('os_entes').insert([reg]).select().single();
+            var ri = await supabaseOS.from('os_entes').insert([reg]).select().single();
             if (ri.error) throw ri.error;
-            var rc = await supabase.from('os_entes').update({ codigo: osCodigo('ENT', ri.data.id) }).eq('id', ri.data.id);
+            var rc = await supabaseOS.from('os_entes').update({ codigo: osCodigo('ENT', ri.data.id) }).eq('id', ri.data.id);
             if (rc.error) throw rc.error;
           }
           window.cerrarModalOS('osEnteModal');
@@ -45309,7 +45384,7 @@
         var usos = osEnUso(function(o) { return (o.partidas || []).some(function(p) { return String(p.ente_id) === String(e.id); }); });
         if (usos.length) return osMsg('msgOSEnte', 'No se puede eliminar: está en ' + escapeHTML(usos.slice(0, 5).join(', ')) + '. Quita la marca de Activo para darlo de baja.');
         if (!confirm('¿Eliminar el ente ' + (e.codigo || '') + ' ' + e.nombre + '? También se quitan sus ligas con refacciones y operaciones.')) return;
-        var r = await supabase.from('os_entes').delete().eq('id', e.id);
+        var r = await supabaseOS.from('os_entes').delete().eq('id', e.id);
         if (r.error) return osMsg('msgOSEnte', 'No se pudo eliminar: ' + escapeHTML(r.error.message));
         window.cerrarModalOS('osEnteModal');
         await window.cargarOS();
@@ -45430,24 +45505,24 @@
           var id = osEditando.material;
           if (id) {
             reg.actualizado_en = new Date().toISOString();
-            var ru = await supabase.from('os_materiales').update(reg).eq('id', id);
+            var ru = await supabaseOS.from('os_materiales').update(reg).eq('id', id);
             if (ru.error) throw ru.error;
           } else {
             reg.creado_por = usuarioOS();
-            var ri = await supabase.from('os_materiales').insert([reg]).select().single();
+            var ri = await supabaseOS.from('os_materiales').insert([reg]).select().single();
             if (ri.error) throw ri.error;
             id = ri.data.id;
-            var rc = await supabase.from('os_materiales').update({ codigo: osCodigo(esRef ? 'REF' : 'CON', id) }).eq('id', id);
+            var rc = await supabaseOS.from('os_materiales').update({ codigo: osCodigo(esRef ? 'REF' : 'CON', id) }).eq('id', id);
             if (rc.error) throw rc.error;
           }
           var tabla = esRef ? 'os_ente_componentes' : 'os_operacion_consumibles';
-          var rd = await supabase.from(tabla).delete().eq('material_id', id);
+          var rd = await supabaseOS.from(tabla).delete().eq('material_id', id);
           if (rd.error) throw rd.error;
           var filas = lig.ligas.map(function(l) {
             return esRef ? { ente_id: l.id, material_id: id, cantidad: l.cantidad, por_default: l.por_default }
                          : { operacion_id: l.id, material_id: id, cantidad: l.cantidad };
           });
-          var rl = await supabase.from(tabla).insert(filas);
+          var rl = await supabaseOS.from(tabla).insert(filas);
           if (rl.error) throw rl.error;
           window.cerrarModalOS('osMaterialModal');
           await window.cargarOS();
@@ -45462,7 +45537,7 @@
         var usos = osEnUso(function(o) { return (o.materiales || []).some(function(x) { return String(x.material_id) === String(m.id); }); });
         if (usos.length) return osMsg('msgOSMaterial', 'No se puede eliminar: está en ' + escapeHTML(usos.slice(0, 5).join(', ')) + '. Quita la marca de Activo para darlo de baja.');
         if (!confirm('¿Eliminar ' + (m.codigo || '') + ' ' + m.nombre + '? También se quitan sus ligas.')) return;
-        var r = await supabase.from('os_materiales').delete().eq('id', m.id);
+        var r = await supabaseOS.from('os_materiales').delete().eq('id', m.id);
         if (r.error) return osMsg('msgOSMaterial', 'No se pudo eliminar: ' + escapeHTML(r.error.message));
         window.cerrarModalOS('osMaterialModal');
         await window.cargarOS();
@@ -45523,19 +45598,19 @@
           var id = osEditando.operacion;
           if (id) {
             reg.actualizado_en = new Date().toISOString();
-            var ru = await supabase.from('os_operaciones').update(reg).eq('id', id);
+            var ru = await supabaseOS.from('os_operaciones').update(reg).eq('id', id);
             if (ru.error) throw ru.error;
           } else {
             reg.creado_por = usuarioOS();
-            var ri = await supabase.from('os_operaciones').insert([reg]).select().single();
+            var ri = await supabaseOS.from('os_operaciones').insert([reg]).select().single();
             if (ri.error) throw ri.error;
             id = ri.data.id;
-            var rc = await supabase.from('os_operaciones').update({ codigo: osCodigo('OPI', id) }).eq('id', id);
+            var rc = await supabaseOS.from('os_operaciones').update({ codigo: osCodigo('OPI', id) }).eq('id', id);
             if (rc.error) throw rc.error;
           }
-          var rd = await supabase.from('os_ente_componentes').delete().eq('operacion_id', id);
+          var rd = await supabaseOS.from('os_ente_componentes').delete().eq('operacion_id', id);
           if (rd.error) throw rd.error;
-          var rl = await supabase.from('os_ente_componentes').insert(lig.ligas.map(function(l) { return { ente_id: l.id, operacion_id: id, cantidad: l.cantidad, por_default: l.por_default }; }));
+          var rl = await supabaseOS.from('os_ente_componentes').insert(lig.ligas.map(function(l) { return { ente_id: l.id, operacion_id: id, cantidad: l.cantidad, por_default: l.por_default }; }));
           if (rl.error) throw rl.error;
           window.cerrarModalOS('osOperacionModal');
           await window.cargarOS();
@@ -45550,7 +45625,7 @@
         var usos = osEnUso(function(o) { return (o.partidas || []).some(function(p) { return (p.componentes || []).some(function(c) { return c.tipo === 'OPERACION' && String(c.id) === String(op.id); }); }); });
         if (usos.length) return osMsg('msgOSOperacion', 'No se puede eliminar: está en ' + escapeHTML(usos.slice(0, 5).join(', ')) + '. Quita la marca de Activa para darla de baja.');
         if (!confirm('¿Eliminar la operación ' + (op.codigo || '') + ' ' + op.nombre + '? También se quitan sus ligas con entes y consumibles.')) return;
-        var r = await supabase.from('os_operaciones').delete().eq('id', op.id);
+        var r = await supabaseOS.from('os_operaciones').delete().eq('id', op.id);
         if (r.error) return osMsg('msgOSOperacion', 'No se pudo eliminar: ' + escapeHTML(r.error.message));
         window.cerrarModalOS('osOperacionModal');
         await window.cargarOS();
@@ -45628,7 +45703,7 @@
         osGuardando = true;
         var btn = document.getElementById('btnOSNuevaGuardar'); if (btn) btn.disabled = true;
         try {
-          var lectura = await supabase.from('ordenes_servicio').select('*').eq('id', osNueva.osId).single();
+          var lectura = await supabaseOS.from('ordenes_servicio').select('*').eq('id', osNueva.osId).single();
           if (lectura.error) throw lectura.error;
           var antes = lectura.data || {};
           if (antes.estado !== 'EN EJECUCION') { osMsg('msgOSNueva', 'La OS ya no está en ejecución (' + escapeHTML(String(antes.estado || '').toLowerCase()) + '): no se puede editar.'); return; }
@@ -45643,7 +45718,7 @@
           if (!cambios.length) { osMsg('msgOSNueva', 'No hay cambios que guardar.'); return; }
           var ahora = new Date().toISOString();
           var historial = (Array.isArray(antes.historial) ? antes.historial : []).concat([{ usuario: usuarioOS(), fecha: ahora, motivo: motivo, cambios: cambios }]);
-          var upd = await supabase.from('ordenes_servicio').update({
+          var upd = await supabaseOS.from('ordenes_servicio').update({
             fecha_entrega: v.entrega, notas: v.notas, partidas: v.partidas, materiales: v.materiales,
             editada_por: usuarioOS(), editada_en: ahora, historial: historial, actualizado_en: ahora
           }).eq('id', osNueva.osId).eq('estado', 'EN EJECUCION').select('id');
@@ -45799,10 +45874,10 @@
         osGuardando = true;
         var btn = document.getElementById('btnOSNuevaGuardar'); if (btn) btn.disabled = true;
         try {
-          var ri = await supabase.from('ordenes_servicio').insert([reg]).select().single();
+          var ri = await supabaseOS.from('ordenes_servicio').insert([reg]).select().single();
           if (ri.error) throw ri.error;
           var folio = 'GIE-SERV-OS-' + String(ri.data.id).padStart(5, '0');
-          var rc = await supabase.from('ordenes_servicio').update({ folio: folio }).eq('id', ri.data.id);
+          var rc = await supabaseOS.from('ordenes_servicio').update({ folio: folio }).eq('id', ri.data.id);
           if (rc.error) throw rc.error;
           window.cerrarNuevaOS();
           document.getElementById('osFiltroEstado').value = 'EN EJECUCION';
@@ -46064,7 +46139,23 @@
         osGuardando = true;
         osMsg('msgOSVer', '');
         try {
-          var r = await supabase.rpc('os_terminar', { p_id: o.id, p_usuario: usuarioOS() });
+          // 1) La OS vigente (de la base de OS) y la salida del almacén en la
+          //    base de OC (una sola vez por folio: si ya estaba registrada no
+          //    descuenta de nuevo). 2) Se marca TERMINADA en la base de OS.
+          var ses = await abrirSesionOS(false);
+          if (!ses.ok) throw new Error('no se pudo abrir la sesión de la base de Órdenes de Servicio (' + ses.mensaje + ')');
+          var leida = await supabaseOS.from('ordenes_servicio').select('*').eq('id', o.id).single();
+          if (leida.error) throw leida.error;
+          var osActual = leida.data || o;
+          if (osActual.estado !== 'EN EJECUCION') {
+            await cargarDatosOS(); renderVerOS(); window.renderOS();
+            osMsg('msgOSVer', 'La OS ya está ' + escapeHTML(osActual.estado) + '; no se terminó.');
+            return;
+          }
+          var r = await supabase.rpc('os_salida_inventario', {
+            p_folio: osActual.folio || ('ID-' + osActual.id),
+            p_materiales: Array.isArray(osActual.materiales) ? osActual.materiales : []
+          });
           if (r.error) throw r.error;
           var res = r.data || {};
           if (!res.ok) {
@@ -46078,7 +46169,17 @@
             await cargarDatosOS(); renderVerOS(); window.renderOS();
             return;
           }
-          (res.salidas || []).forEach(function(s) {
+          var ahoraTerm = new Date().toISOString();
+          var marca = await supabaseOS.from('ordenes_servicio').update({
+            estado: 'TERMINADA', terminada_por: usuarioOS(), terminada_en: ahoraTerm, actualizado_en: ahoraTerm,
+            salidas_inventario: res.salidas || []
+          }).eq('id', o.id).eq('estado', 'EN EJECUCION').select();
+          if (marca.error || !marca.data || !marca.data.length) {
+            throw new Error('la salida del almacén quedó registrada, pero la OS no se pudo marcar como TERMINADA' +
+              (marca.error ? ' (' + (marca.error.message || marca.error) + ')' : '') +
+              '. Vuelve a tocar Terminar OS: no se descuenta otra vez del almacén');
+          }
+          if (!res.ya_registrada) (res.salidas || []).forEach(function(s) {
             if (typeof notificarMovimientoInventarioTelegram === 'function') {
               notificarMovimientoInventarioTelegram({ producto_id: s.producto_id, codigo: s.codigo, descripcion: s.descripcion, almacen: s.almacen, cantidad: -osNum(s.cantidad), motivo: 'OS ' + (o.folio || o.id) + ' terminada' });
             }
@@ -46088,7 +46189,7 @@
           window.renderOS();
           osMsg('msgOSVer', 'OS terminada. Salida del almacén registrada: ' + (res.salidas || []).length + ' productos.', 'ok');
         } catch (e) {
-          osMsg('msgOSVer', 'No se pudo terminar la OS: ' + escapeHTML(e.message || e) + (/os_terminar|PGRST202|function/i.test(String(e.message || '')) ? ' (falta ejecutar ordenes_servicio.sql)' : ''));
+          osMsg('msgOSVer', 'No se pudo terminar la OS: ' + escapeHTML(e.message || e) + (/os_salida_inventario|PGRST202|function/i.test(String(e.message || '')) ? ' (falta ejecutar os_inventario_oc.sql en la base de OC)' : ''));
         } finally { osGuardando = false; }
       };
       window.cancelarOS = async function() {
@@ -46101,7 +46202,7 @@
         if (!confirm('¿Cancelar la OS ' + (o.folio || o.id) + '? Se libera lo apartado en el almacén.')) return;
         osGuardando = true;
         try {
-          var r = await supabase.from('ordenes_servicio').update({
+          var r = await supabaseOS.from('ordenes_servicio').update({
             estado: 'CANCELADA', cancelada_por: usuarioOS(), cancelada_en: new Date().toISOString(), motivo_cancelacion: motivo, actualizado_en: new Date().toISOString()
           }).eq('id', o.id).eq('estado', 'EN EJECUCION').select();
           if (r.error) throw r.error;
