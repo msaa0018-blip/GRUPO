@@ -5488,6 +5488,12 @@
               <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:1;">Salario semanal<input id="colabSalario" type="number" step="0.01" min="0" placeholder="0.00" style="width:100%;margin-top:4px;"></label>
               <label style="font-size:12px;font-weight:500;color:var(--gray-600);flex:1;">TDD BBVA (fijo)<input id="colabTdd" type="number" step="0.01" min="0" placeholder="0.00" readonly title="Monto fijo para todos los colaboradores" style="width:100%;margin-top:4px;background:var(--gray-200);"></label>
             </div>
+            <div class="cxc-form-row">
+              <label for="colabSoloEfectivo" style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--gray-700, #374151);flex:1;cursor:pointer;">
+                <input id="colabSoloEfectivo" type="checkbox" onchange="window.cambiarSoloEfectivoColaborador()" style="width:auto;margin:0;">
+                💵 Solo efectivo (sin TDD BBVA): en la SPM todo su pago va en efectivo
+              </label>
+            </div>
             <div id="msgColaboradorModal"></div>
           </div>
         </div>
@@ -16608,7 +16614,7 @@
               '<td>' + escapeHTML(u.telefono || '—') + '</td>' +
               '<td>' + escapeHTML(u.email || '—') + '</td>' +
               '<td>' + formatoMoneda(u.salario_semanal || 0, 'MXN') + '</td>' +
-              '<td>' + formatoMoneda(TDD_BBVA_DEFAULT, 'MXN') + '</td>' +
+              '<td>' + (esSoloEfectivoTDD(u.tdd_bbva) ? '💵 Solo efectivo' : formatoMoneda(TDD_BBVA_DEFAULT, 'MXN')) + '</td>' +
               '<td style="text-align:center;">' +
                 '<button class="btn-hamburguesa" title="Opciones" onclick="window.abrirModalAccionesColaborador(\'' + escapeHTML(u.usuario).replace(/'/g, "\\'") + '\')">' +
                   '<span></span><span></span><span></span>' +
@@ -16687,7 +16693,7 @@
             if (conSalarios) {
               return [u.nombre_completo || '—'].concat(base).concat([
                 formatoMoneda(u.salario_semanal || 0, 'MXN'),
-                formatoMoneda(TDD_BBVA_DEFAULT, 'MXN')
+                esSoloEfectivoTDD(u.tdd_bbva) ? 'Solo efectivo' : formatoMoneda(TDD_BBVA_DEFAULT, 'MXN')
               ]);
             }
             return [u.nombre_completo || '—'].concat(base);
@@ -16912,7 +16918,14 @@
         if (inputTelegramNuevo) inputTelegramNuevo.value = '';
         document.getElementById('colabSalario').value = '';
         document.getElementById('colabTdd').value = 2436.84;
+        var chkSoloEfectivoNuevo = document.getElementById('colabSoloEfectivo');
+        if (chkSoloEfectivoNuevo) chkSoloEfectivoNuevo.checked = false;
         document.getElementById('colaboradorModal').classList.add('active');
+      };
+
+      window.cambiarSoloEfectivoColaborador = function() {
+        var chk = document.getElementById('colabSoloEfectivo');
+        document.getElementById('colabTdd').value = chk && chk.checked ? 0 : 2436.84;
       };
 
       window.cerrarColaboradorModal = function() {
@@ -16932,7 +16945,10 @@
         var telefono = (document.getElementById('colabTelefono').value || '').trim();
         var email = (document.getElementById('colabEmail').value || '').trim();
         var salario = parseFloat(document.getElementById('colabSalario').value) || 0;
-        var tdd = 2436.84; // TDD BBVA fijo para todos los colaboradores (24/12/2026)
+        // TDD BBVA fijo para todos los colaboradores (24/12/2026), salvo los
+        // de «Solo efectivo» (28/12/2026): se guarda en 0.
+        var chkSoloEfectivo = document.getElementById('colabSoloEfectivo');
+        var tdd = chkSoloEfectivo && chkSoloEfectivo.checked ? 0 : 2436.84;
 
         if (!usuario || !rol) {
           if (msg) msg.innerHTML = '<div class="alert">❌ Usuario (iniciales) y rol son obligatorios.</div>';
@@ -17049,7 +17065,10 @@
         document.getElementById('colabTelefono').value = u.telefono || '';
         document.getElementById('colabEmail').value = u.email || '';
         document.getElementById('colabSalario').value = u.salario_semanal || 0;
-        document.getElementById('colabTdd').value = 2436.84;
+        var soloEfectivoEd = esSoloEfectivoTDD(u.tdd_bbva);
+        document.getElementById('colabTdd').value = soloEfectivoEd ? 0 : 2436.84;
+        var chkSoloEfectivoEd = document.getElementById('colabSoloEfectivo');
+        if (chkSoloEfectivoEd) chkSoloEfectivoEd.checked = soloEfectivoEd;
         var inputTelegramEd = document.getElementById('colabTelegram');
         if (inputTelegramEd) {
           inputTelegramEd.value = '';
@@ -30109,8 +30128,8 @@
         ];
         document.getElementById('spmEliminarDatos').innerHTML = '<table style="width:100%; border-collapse:collapse;">' +
           filas.map(function(f) {
-            return '<tr><td style="padding:3px 8px 3px 0; font-weight:bold; white-space:nowrap; width:1%;">' + escapeHTML(f[0]) +
-              '</td><td style="padding:3px 0;">' + escapeHTML(String(f[1])) + '</td></tr>';
+            return '<tr><td style="padding:4px 8px 4px 0; font-weight:bold; vertical-align:top;">' + escapeHTML(f[0]) +
+              '</td><td style="padding:4px 0; vertical-align:top;">' + escapeHTML(String(f[1])) + '</td></tr>';
           }).join('') + '</table>';
         var aviso = d.estado === 'PAGADA'
           ? '⚠️ Esta SPM ya está PAGADA: al eliminarla deja de contar en los totales y en el tope de los vales de gasolina de ese mes.'
@@ -30191,6 +30210,19 @@
       // sus montos guardados). El catálogo de Colaboradores muestra y guarda
       // el mismo monto fijo.
       var TDD_BBVA_DEFAULT = 2436.84;
+      // Colaborador que se paga solo en efectivo (28/12/2026, p. ej. VMV):
+      // en Colaboradores tiene «Solo efectivo» (TDD BBVA guardada en 0). En
+      // la SPM su TDD BBVA es 0 y todo su salario y su aguinaldo van en
+      // efectivo. Los demás conservan la TDD fija.
+      function esSoloEfectivoTDD(tdd) {
+        return tdd !== null && tdd !== undefined && String(tdd).trim() !== '' && Number(tdd) === 0;
+      }
+      function tddBaseColaboradorSPM(tdd) {
+        return esSoloEfectivoTDD(tdd) ? 0 : TDD_BBVA_DEFAULT;
+      }
+      function etiquetaSoloEfectivoSPM(tddBase) {
+        return Number(tddBase) === 0 ? '<span class="text-muted" style="display:block; font-size:11px;">💵 Solo efectivo</span>' : '';
+      }
       function comisionEfectivoSPM(monto) {
         return Math.round((Number(monto) || 0) * COMISION_PMSYS * 100) / 100;
       }
@@ -30630,11 +30662,12 @@
       window.agregarFilaEmpleadoPMSYS = function(usuarioPrecargado, salarioPrecargado, tddPrecargado) {
         var tbody = document.getElementById('cuerpoPMSYS');
         var fila = document.createElement('tr');
-        // TDD BBVA semanal fijo para todos (2,436.84 desde el 24/12/2026).
-        fila.dataset.tddBase = TDD_BBVA_DEFAULT;
+        // TDD BBVA semanal fijo para todos (2,436.84 desde el 24/12/2026),
+        // salvo los colaboradores de solo efectivo (28/12/2026): TDD 0.
+        fila.dataset.tddBase = tddBaseColaboradorSPM(tddPrecargado);
         fila.innerHTML =
           '<td class="indice">SYS-' + (tbody.children.length + 1) + '</td>' +
-          '<td><input class="pmsys-usuario" type="hidden" value="' + escapeHTML(usuarioPrecargado || '') + '"><span class="pmsys-usuario-nombre">' + escapeHTML(usuarioPrecargado || '') + '</span></td>' +
+          '<td><input class="pmsys-usuario" type="hidden" value="' + escapeHTML(usuarioPrecargado || '') + '"><span class="pmsys-usuario-nombre">' + escapeHTML(usuarioPrecargado || '') + '</span>' + etiquetaSoloEfectivoSPM(fila.dataset.tddBase) + '</td>' +
           '<td><input class="pmsys-salario" type="text" value="' + formatearNumeroMexico(salarioPrecargado || 0, true) + '" readonly></td>' +
           '<td class="pmsys-semanas" style="text-align:center;">' + (parseInt(document.getElementById('spmNumSemanas').value, 10) || 0) + '</td>' +
           '<td><input class="pmsys-tdd" type="text" value="0.00" readonly></td>' +
@@ -30838,8 +30871,9 @@
         var tbody = document.getElementById('cuerpoPMSYSAguinaldo');
         if (!tbody) return;
         var fila = document.createElement('tr');
-        // TDD BBVA semanal fijo para todos (2,436.84 desde el 24/12/2026).
-        fila.dataset.tddBase = TDD_BBVA_DEFAULT;
+        // TDD BBVA semanal fijo para todos (2,436.84 desde el 24/12/2026),
+        // salvo los colaboradores de solo efectivo (28/12/2026): TDD 0.
+        fila.dataset.tddBase = tddBaseColaboradorSPM(tddPrecargado);
         // Todos los montos de la fila se llenan solos y se pueden cambiar
         // a mano (el Jefe al crear la SPM, el ADMIN al editarla).
         var celdaMonto = function(clase, titulo, manejador, valor) {
@@ -30848,7 +30882,7 @@
         };
         fila.innerHTML =
           '<td class="indice">AGU-' + (tbody.children.length + 1) + '</td>' +
-          '<td><input class="agu-usuario" type="hidden" value="' + escapeHTML(usuarioPrecargado || '') + '"><span class="agu-usuario-nombre">' + escapeHTML(usuarioPrecargado || '') + '</span><span class="agu-origen" style="display:block;font-size:11px;color:var(--gray-600);"></span></td>' +
+          '<td><input class="agu-usuario" type="hidden" value="' + escapeHTML(usuarioPrecargado || '') + '"><span class="agu-usuario-nombre">' + escapeHTML(usuarioPrecargado || '') + '</span><span class="agu-origen" style="display:block;font-size:11px;color:var(--gray-600);"></span>' + etiquetaSoloEfectivoSPM(fila.dataset.tddBase) + '</td>' +
           celdaMonto('agu-salario', 'Salario semanal (se puede cambiar; recalcula la fila)', 'cambiarSalarioAguinaldo', (Math.round((Number(salarioPrecargado) || 0) * 100) / 100).toFixed(2)) +
           '<td class="agu-semanas" style="text-align:center;">' + SEMANAS_AGUINALDO_SPM + '</td>' +
           celdaMonto('agu-tdd', 'TDD BBVA del aguinaldo (se puede cambiar; Total = TDD BBVA + Efectivo)', 'cambiarMontoAguinaldo') +
@@ -36510,17 +36544,23 @@
         } catch (e) {}
       }
       var AVISO_SIN_HUELLA_EN_DISPOSITIVO = 'Este dispositivo no tiene huella, rostro ni bloqueo de pantalla configurado (o no tiene lector). Configúralo en sus ajustes (Seguridad > Huella digital o Desbloqueo facial; en Windows, Windows Hello) y vuelve a intentarlo. En una computadora sin lector, el navegador puede mostrar un QR para usar tu celular.';
+      // QR para usar el celular desde la computadora (28/12/2026): el navegador
+      // lo muestra cuando la computadora no tiene una llave propia; necesita
+      // Bluetooth en los dos equipos.
+      var AVISO_QR_SIN_BLUETOOTH = 'Si la computadora mostró un código QR para usar tu celular y el celular marca «No se pudo establecer conexión»: ese método necesita Bluetooth encendido en la computadora y en el celular, cerca uno del otro, y los dos con internet. Si la computadora no tiene Bluetooth, entra desde tu celular o registra la huella o rostro de esta computadora (Windows Hello o Touch ID).';
       // contexto: 'acceso' (entrar), 'registro' (registrar el dispositivo) u otro (confirmación del Administrador).
       function textoErrorWebAuthn(e, contexto) {
         var n = e && e.name;
         if (n === 'NotAllowedError' && contexto === 'acceso') {
           if (plataformaBiometricaLista === false) {
-            return AVISO_SIN_HUELLA_EN_DISPOSITIVO + '\nSi ya la configuraste y es la primera vez en este dispositivo, escribe tu usuario y contraseña y toca «Registrar huella o rostro en este dispositivo».';
+            return AVISO_SIN_HUELLA_EN_DISPOSITIVO + '\nSi ya la configuraste y es la primera vez en este dispositivo, escribe tu usuario y contraseña y toca «Registrar huella o rostro en este dispositivo».' +
+              (esComputadoraBio() ? '\n' + AVISO_QR_SIN_BLUETOOTH : '');
           }
           return 'No se pudo entrar con huella o rostro. Revisa:\n' +
             '1) Si es la primera vez en este dispositivo: escribe tu usuario y contraseña y toca «Registrar huella o rostro en este dispositivo» (lo aprueba el Administrador).\n' +
             '2) Que el dispositivo tenga huella, rostro o bloqueo de pantalla configurado en sus ajustes.\n' +
-            '3) Si cancelaste o se agotó el tiempo, vuelve a intentarlo.';
+            '3) Si cancelaste o se agotó el tiempo, vuelve a intentarlo.' +
+            (esComputadoraBio() ? '\n4) ' + AVISO_QR_SIN_BLUETOOTH : '');
         }
         if (n === 'NotAllowedError' && contexto === 'registro') {
           return 'No se registró: se canceló, se agotó el tiempo o el dispositivo no tiene huella, rostro ni bloqueo de pantalla configurado. Si no lo tiene, configúralo en sus ajustes (Seguridad > Huella digital o Desbloqueo facial; en Windows, Windows Hello) y vuelve a intentarlo.';
@@ -36603,6 +36643,12 @@
         retoAccesoBiometria = null; // un reto sirve una sola vez
         var ctrlGet = senalVentanaHuellaRostro();
         var opcionesGet = { publicKey: { challenge: bytesDesdeB64url(reto.reto), rpId: reto.rpId, userVerification: 'required', timeout: 60000, allowCredentials: permitidas || [] } };
+        // En la computadora (28/12/2026): el navegador va primero a la huella
+        // o rostro del propio equipo (Windows Hello o Touch ID) y no al QR
+        // para usar el celular, que necesita Bluetooth en los dos equipos
+        // (sin él, el celular marca «No se pudo establecer conexión»). El QR
+        // sigue disponible en «Usar otro dispositivo».
+        if (esComputadoraBio()) opcionesGet.publicKey.hints = ['client-device'];
         if (ctrlGet) opcionesGet.signal = ctrlGet.signal;
         var cred;
         try { cred = await navigator.credentials.get(opcionesGet); } finally { soltarVentanaHuellaRostro(ctrlGet); }
