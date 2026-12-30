@@ -1056,6 +1056,12 @@
     box-sizing: border-box;
   }
   .productos-tabla textarea.desc { min-width: 120px; resize: vertical; height: 36px; overflow: hidden }
+  /* Descripción y características de la partida, una debajo de la otra
+     dentro de su celda (30/12/2026): las tablas dentro de .table-wrapper no
+     parten renglones (white-space: nowrap) y las características quedaban a
+     la derecha, encimadas sobre la columna Cantidad. */
+  .productos-tabla textarea.desc, .productos-tabla textarea.caract { display: block; width: 100%; min-width: 120px; }
+  .productos-tabla td:has(> textarea.desc) { white-space: normal; min-width: 160px; }
   .productos-tabla input.part { min-width: 60px }
   .productos-tabla input.cantidad { min-width: 130px }
   .productos-tabla input.precio { min-width: 90px; width: 100px; }
@@ -8030,7 +8036,7 @@
   <div id="editarProductosOCModal">
     <div class="modal-content">
       <div class="modal-header">
-        <h3>✏️ Editar OC: productos, proyecto, fecha de pago, formato y notas — <span id="editarProductosOCCodigo"></span></h3>
+        <h3>✏️ Editar OC: productos, proyecto, fechas de pago y entrega, formato y notas — <span id="editarProductosOCCodigo"></span></h3>
         <div class="pdfPreview-btn-group">
           <button onclick="window.cerrarEditarProductosOC()">✕</button>
           <button class="success" onclick="window.guardarEdicionProductosOC()">✔️</button>
@@ -8132,6 +8138,15 @@
             <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Fecha del 2do. pago:</label>
             <input id="editarFechaPago2OC" type="date" style="flex:1.5;">
           </div>
+        </div>
+        <div class="grupo-formulario" id="grupoEditarFechaEntregaOC">
+          <div class="flex">
+            <label style="font-weight:500;flex:0.3;min-width:100px;" class="campo-obligatorio">Fecha de entrega:</label>
+            <input id="editarFechaEntregaOC" type="date" style="flex:1.5;">
+          </div>
+          <p style="margin:4px 0 0;font-size:12px;color:var(--gray-600);">
+            ℹ️ Solo el Administrador puede cambiar la fecha de entrega de una OC ya creada, sin importar qué usuario la haya generado. Se ve en la Bandeja y en el PDF de la OC, y el cambio queda en la bitácora con la justificación.
+          </p>
         </div>
         <div class="grupo-formulario" id="grupoEditarNotasOC">
           <div class="flex">
@@ -27601,9 +27616,28 @@
         return idMensaje;
       }
 
+      // Modificaciones de la OC hechas después de que el Jefe la aprobó (ya en
+      // manos del Director), para el aviso al Director (30/12/2026): las 4
+      // más recientes de la bitácora (acción MODIFICADA), con fecha, quién la
+      // hizo, la justificación y el cambio de monto.
+      async function modificacionesParaDirectorOC(oc) {
+        try {
+          var q = supabase.from('bitacora_oc').select('fecha, justificacion, monto_anterior, monto_final, moneda, usuario')
+            .eq('oc_id', String(oc.id)).eq('accion', 'MODIFICADA').order('fecha', { ascending: false }).limit(4);
+          if (oc.fechaaprobacionjefe) q = q.gt('fecha', oc.fechaaprobacionjefe);
+          var r = await q;
+          if (r.error) throw r.error;
+          return r.data || [];
+        } catch (e) {
+          console.warn('No se pudieron leer las modificaciones de la OC para el aviso al Director:', e);
+          return [];
+        }
+      }
+
       async function mensajeDirectorPendienteOC(oc) {
         var proyecto = proyectoDeOC(oc);
         if (!proyecto) return null;
+        var modificacionesOC = await modificacionesParaDirectorOC(oc);
         var productos = oc.productos || [];
         if (typeof productos === 'string') { try { productos = JSON.parse(productos); } catch (e) { productos = []; } }
         var datosOC = {
@@ -27624,7 +27658,7 @@
             ? 'Esta OC por sí sola excede el ' + obtenerPorcentajeLimite(proyecto) + '% del presupuesto del proyecto.'
             : 'La suma de lo ya autorizado y pagado en el proyecto más esta OC alcanza o supera el ' + obtenerPorcentajeLimite(proyecto) + '% del presupuesto.';
         }
-        return formatearMensajeOC(datosOC, proyecto, oc.id, motivo);
+        return formatearMensajeOC(datosOC, proyecto, oc.id, motivo, modificacionesOC);
       }
 
       var revisandoAvisosDirectorOC = false;
@@ -27729,7 +27763,7 @@
         }
       }
 
-      function formatearMensajeOC(datosOC, proyecto, ocId, motivoExceso) {
+      function formatearMensajeOC(datosOC, proyecto, ocId, motivoExceso, modificaciones) {
         var pctLimite = obtenerPorcentajeLimite(proyecto);
         var esSinProyectoMsg = !!(proyecto && (proyecto.virtual || proyecto.sin_proyecto));
         var mensaje = esSinProyectoMsg ? '📋 *OC SIN PROYECTO — AUTORIZACIÓN DE PAGO*\n\n' : '📋 *NUEVA OC PENDIENTE DE AUTORIZACIÓN* (Supera el ' + pctLimite + '%)\n\n';
@@ -27737,6 +27771,19 @@
         // nombre del proyecto EQUIPO_COMPUTO_TI) hacía que Telegram
         // rechazara el aviso completo y no le llegaba al Director.
         var e = escaparMarkdownTelegram;
+        // OC modificada (30/12/2026): pide de nuevo la autorización y muestra
+        // la justificación de cada cambio (más reciente primero).
+        if (modificaciones && modificaciones.length) {
+          mensaje = '✏️ *OC MODIFICADA — REQUIERE TU AUTORIZACIÓN DE NUEVO*\n\n📝 *Justificación del cambio:*\n';
+          modificaciones.forEach(function(m) {
+            var just = String(m.justificacion || '').replace(/\s*\[VUELVE A AUTORIZACIÓN DEL DIRECTOR\]/g, '').replace(/\s+/g, ' ').trim();
+            if (just.length > 300) just = just.slice(0, 297) + '...';
+            var ant = Number(m.monto_anterior) || 0, fin = Number(m.monto_final) || 0;
+            mensaje += '• ' + e(m.fecha ? fechaHoraCortaTelegram(m.fecha) : '') + (m.usuario ? ' (' + e(m.usuario) + ')' : '') + ': ' + e(just || 'SIN JUSTIFICACIÓN') +
+              (Math.abs(ant - fin) > 0.005 ? '\n   💲 Monto: ' + formatoMoneda(ant, m.moneda || datosOC.moneda) + ' → ' + formatoMoneda(fin, m.moneda || datosOC.moneda) : '') + '\n';
+          });
+          mensaje += '\n';
+        }
         if (motivoExceso) mensaje += '⚠️ ' + e(motivoExceso) + '\n\n';
         // 23/11/2026: sin empresa, departamento, solicitante, elaborador ni
         // responsable (el código de la OC ya los identifica).
@@ -29465,6 +29512,14 @@
       // al terminar se cierra la sesión. El bot reacciona 👍 / 👎 al aviso
       // (como en la OC) si la SPM guardó su telegram_message_id
       // (spm_autorizacion_telegram.sql).
+      // dd/mm/aaaa hh:mm (hora de México) para los avisos de Telegram.
+      function fechaHoraCortaTelegram(valor) {
+        try {
+          var d = new Date(valor);
+          if (isNaN(d.getTime())) return String(valor || '');
+          return d.toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+        } catch (e) { return String(valor || ''); }
+      }
       function escaparMarkdownTelegram(txt) {
         return String(txt == null ? '' : txt).replace(/([_*`\[])/g, '\\$1');
       }
@@ -35448,6 +35503,9 @@
         var inputFechaPago2EditarOC = document.getElementById('editarFechaPago2OC');
         if (inputFechaPago2EditarOC) inputFechaPago2EditarOC.value = oc.fechapago2 ? String(oc.fechapago2).slice(0, 10) : '';
         window.actualizarVisibilidadFechaPago2EditarOC();
+        // Fecha de entrega (30/12/2026): solo Administrador, con bitácora.
+        var inputFechaEntregaEditarOC = document.getElementById('editarFechaEntregaOC');
+        if (inputFechaEntregaEditarOC) inputFechaEntregaEditarOC.value = oc.fechaentrega ? String(oc.fechaentrega).slice(0, 10) : '';
         // Notas de la OC (columna "motivo"; se imprimen en el PDF debajo de
         // "Método de pago").
         var txtNotasEditarOC = document.getElementById('editarNotasOC');
@@ -35479,6 +35537,12 @@
         if (msg) msg.innerHTML = '';
         if (txtJustificacionOC) txtJustificacionOC.dispatchEvent(new Event('input', { bubbles: true }));
         document.getElementById('editarProductosOCModal').classList.add('active');
+        // Descripción y características completas al abrir (30/12/2026).
+        setTimeout(function() {
+          document.querySelectorAll('#cuerpoEditarProductosOC textarea.desc, #cuerpoEditarProductosOC textarea.caract').forEach(function(ta) {
+            if (ta.value) window.autoAjustar(ta);
+          });
+        }, 60);
         if (enfocarNotas && txtNotasEditarOC) {
           setTimeout(function() {
             try { txtNotasEditarOC.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
@@ -35810,6 +35874,15 @@
           if (msg) msg.innerHTML = '<div class="alert">❌ La Fecha del 2do. pago no puede ser anterior a la Fecha de pago (1er. pago).</div>';
           return;
         }
+        // Fecha de entrega (30/12/2026): obligatoria, como al elaborar la OC.
+        var inputFechaEntregaGuardarOC = document.getElementById('editarFechaEntregaOC');
+        var fechaEntregaAnteriorOC = oc.fechaentrega ? String(oc.fechaentrega).slice(0, 10) : null;
+        var nuevaFechaEntregaOC = inputFechaEntregaGuardarOC ? (inputFechaEntregaGuardarOC.value || null) : fechaEntregaAnteriorOC;
+        if (!nuevaFechaEntregaOC) {
+          if (msg) msg.innerHTML = '<div class="alert">❌ Captura la fecha de entrega.</div>';
+          return;
+        }
+        var cambioFechaEntregaOC = nuevaFechaEntregaOC !== fechaEntregaAnteriorOC;
         var condicionAnteriorOC = String(oc.condicionpago || '');
         var cambioCondicionOC = String(nuevaCondicionPagoOC || '') !== condicionAnteriorOC;
         var cambioFechaPagoOC = nuevaFechaPagoOC !== fechaPagoAnteriorOC;
@@ -35914,6 +35987,24 @@
           if (aSinProyectoOC) regresaDirectorOC = true;
           else if (proyectoCambioOC && ocExcedeLimiteProyecto(oc, proyectoCambioOC)) regresaDirectorOC = true;
         }
+        // OC modificada (30/12/2026): si ya estaba en manos del Director
+        // (pendiente de su autorización o autorizada por él) y aún tiene
+        // saldo por pagar, al guardar vuelve a pedir la autorización del
+        // Director, con la justificación del cambio en el aviso. Si se
+        // autorizó en automático (sin Director), vuelve solo si con el nuevo
+        // monto pasa el límite del proyecto.
+        var regresaPorProyectoOC = regresaDirectorOC;
+        var estabaPendienteDirectorOC = oc.estado === 'PENDIENTE_DIRECTOR';
+        var huboDirectorOC = estabaPendienteDirectorOC || !!oc.fechaaprobaciondirector || !!oc.nombredirector || !!oc.telegram_message_id;
+        var saldoPendienteEdicionOC = true;
+        try { saldoPendienteEdicionOC = montosPagoOC(oc).pendiente > 0.005; } catch (eSaldo) {}
+        var reautorizaDirectorOC = huboDirectorOC && (estabaPendienteDirectorOC || (oc.estado === 'AUTORIZADA' && oc.estadopago !== 'PAGADA' && saldoPendienteEdicionOC));
+        if (!regresaDirectorOC && !reautorizaDirectorOC && ocAutorizadaSinVistoBuenoDirector(oc) && Math.abs(nuevoTotal - (Number(oc.montototal) || 0)) > 0.005) {
+          var proyLimiteEdicion = proyectoCambioOC || proyectoDeOC(oc);
+          if (proyLimiteEdicion && !proyLimiteEdicion.virtual &&
+              ocExcedeLimiteProyecto(Object.assign({}, oc, { montototal: nuevoTotal, montomxn: nuevoMontoMXN }), proyLimiteEdicion)) reautorizaDirectorOC = true;
+        }
+        if (reautorizaDirectorOC) regresaDirectorOC = true;
         var justificacionEdicionOC = ((document.getElementById('editarJustificacionOC') || {}).value || '').trim();
         if (!justificacionEdicionOC) {
           if (msg) msg.innerHTML = '<div class="alert">❌ Escribe la justificación de la modificación.</div>';
@@ -35938,6 +36029,7 @@
             fechapago2: dosPagosEditada ? nuevaFechaPago2OC : null
           };
           if (cambioFechaPagoOC) updates.fechapago = nuevaFechaPagoOC;
+          if (cambioFechaEntregaOC) updates.fechaentrega = nuevaFechaEntregaOC;
           if (cambioFechaPago2OC && fechaPago2GuardarOC && pagosRegistradosOC(oc).length === 1 && montosPagoOC(oc).pendiente > 0.005) updates.fecha_siguiente_pago = fechaPago2GuardarOC;
           if (cambioNotasOC) updates.motivo = nuevasNotasOC || null;
           if (cambioUsoCFDIOC) updates.usocfdi = nuevoUsoCFDIOC || null;
@@ -35956,11 +36048,14 @@
           }
           if (regresaDirectorOC) {
             // Regresa a PENDIENTE DIRECTOR; se marca "aviso en curso" para que
-            // otra sesión no lo duplique (ver enviarAvisoDirectorOC).
+            // otra sesión no lo duplique (ver enviarAvisoDirectorOC). El aviso
+            // anterior deja de contar (llega uno nuevo con la justificación).
+            // OC pausada: el aviso sale al reanudarla.
             updates.estado = 'PENDIENTE_DIRECTOR';
             updates.fechaaprobaciondirector = null;
             updates.nombredirector = null;
-            updates.notificacion_enviada = true;
+            updates.notificacion_enviada = !oc.pausada;
+            updates.telegram_message_id = null;
           }
           if (aSinProyectoOC) {
             updates.proyecto = aSinProyectoOC.nombre;
@@ -35980,6 +36075,7 @@
           var textoFechaBitacora = cambioFechaPagoOC
             ? ' [FECHA DE PAGO: ' + (fechaPagoAnteriorOC ? fechaSoloDia(fechaPagoAnteriorOC).toLocaleDateString('es-MX') : 'SIN FECHA') + ' -> ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ']'
             : '';
+          if (cambioFechaEntregaOC) textoFechaBitacora += ' [FECHA DE ENTREGA: ' + (fechaEntregaAnteriorOC ? fechaSoloDia(fechaEntregaAnteriorOC).toLocaleDateString('es-MX') : 'SIN FECHA') + ' -> ' + fechaSoloDia(nuevaFechaEntregaOC).toLocaleDateString('es-MX') + ']';
           if (cambioNotasOC) textoFechaBitacora += ' [NOTAS: ' + recortarNotaBitacora(notasAnterioresOC) + ' -> ' + recortarNotaBitacora(nuevasNotasOC) + ']';
           if (cambioUsoCFDIOC) textoFechaBitacora += ' [USO CFDI: ' + (usoCFDIAnteriorOC || 'SIN USO CFDI') + ' -> ' + (nuevoUsoCFDIOC || 'SIN USO CFDI') + ']';
           if (cambioCondicionOC) textoFechaBitacora += ' [CONDICIONES: ' + (condicionAnteriorOC || 'SIN CONDICIONES') + ' -> ' + (nuevaCondicionPagoOC || 'SIN CONDICIONES') + ']';
@@ -36002,7 +36098,11 @@
             textoFechaBitacora += ' [PROYECTO: ' + nomAntes + ' -> ' + nomDespues + (updates.codigo ? '; FOLIO: ' + codigoAnteriorOC + ' -> ' + updates.codigo : '') + ']';
             ['proyecto', 'cliente', 'sin_proyecto', 'empresa', 'departamento', 'estado', 'fechaaprobaciondirector', 'nombredirector', 'notificacion_enviada'].forEach(function(k) { if (k in updates) oc[k] = updates[k]; });
             if (updates.codigo) oc.codigo = updates.codigo;
-            if (regresaDirectorOC) textoFechaBitacora += ' [REGRESA A PENDIENTE DIRECTOR: estaba autorizada en automático y sin pagos; ' + (aSinProyectoOC ? 'queda sin proyecto' : 'pasa el límite del proyecto') + ']';
+            if (regresaPorProyectoOC) textoFechaBitacora += ' [REGRESA A PENDIENTE DIRECTOR: estaba autorizada en automático y sin pagos; ' + (aSinProyectoOC ? 'queda sin proyecto' : 'pasa el límite del proyecto') + ']';
+          }
+          if (regresaDirectorOC) {
+            ['estado', 'fechaaprobaciondirector', 'nombredirector', 'notificacion_enviada', 'telegram_message_id'].forEach(function(k) { if (k in updates) oc[k] = updates[k]; });
+            if (textoFechaBitacora.indexOf('[REGRESA A PENDIENTE DIRECTOR') === -1) textoFechaBitacora += ' [VUELVE A AUTORIZACIÓN DEL DIRECTOR]';
           }
           await registrarBitacoraOC(oc, 'MODIFICADA', montoAntesEdicionOC, nuevoTotal, justificacionEdicionOC + textoFechaBitacora);
 
@@ -36024,6 +36124,7 @@
           oc.fechapago2 = updates.fechapago2;
           if ('fecha_siguiente_pago' in updates) oc.fecha_siguiente_pago = updates.fecha_siguiente_pago;
           if (cambioFechaPagoOC) oc.fechapago = nuevaFechaPagoOC;
+          if (cambioFechaEntregaOC) oc.fechaentrega = nuevaFechaEntregaOC;
           if (cambioNotasOC) oc.motivo = nuevasNotasOC || null;
           if (cambioUsoCFDIOC) oc.usocfdi = updates.usocfdi;
 
@@ -36044,17 +36145,23 @@
           var lineaRegresoDirector = '';
           if (regresaDirectorOC) {
             var idAvisoRegreso = null;
-            try {
-              var mensajeRegreso = await mensajeDirectorPendienteOC(oc);
-              if (mensajeRegreso) idAvisoRegreso = await enviarAvisoDirectorOC(oc, mensajeRegreso);
-            } catch (eAv) { console.error('No se pudo avisar al Director:', eAv); }
-            lineaRegresoDirector = '\n\n↩️ La OC regresó a PENDIENTE DIRECTOR: el Director General debe autorizar el pago.' + lineaAvisoDirectorTelegram(idAvisoRegreso);
+            if (!oc.pausada) {
+              try {
+                var mensajeRegreso = await mensajeDirectorPendienteOC(oc);
+                if (mensajeRegreso) idAvisoRegreso = await enviarAvisoDirectorOC(oc, mensajeRegreso);
+              } catch (eAv) { console.error('No se pudo avisar al Director:', eAv); }
+            }
+            lineaRegresoDirector = (estabaPendienteDirectorOC
+              ? '\n\n📨 Se le volvió a pedir la autorización al Director General, con la justificación del cambio.'
+              : '\n\n↩️ La OC regresó a PENDIENTE DIRECTOR: el Director General debe autorizarla de nuevo, con la justificación del cambio.') +
+              (oc.pausada ? '\n⏸️ La OC está pausada: el aviso al Director sale al reanudarla.' : lineaAvisoDirectorTelegram(idAvisoRegreso));
           }
 
           window.cerrarEditarProductosOC();
           render();
           alert('✅ OC actualizada' + (proyectoCambioOC ? ' — proyecto: ' + proyectoCambioOC.nombre : '') + (aSinProyectoOC ? ' — sin proyecto: ' + aSinProyectoOC.nombre : '') +
-            ((proyectoCambioOC || aSinProyectoOC) && updates.codigo ? ' (nuevo folio: ' + updates.codigo + ')' : '') + (cambioFechaPagoOC ? ' (nueva fecha de pago: ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ')' : '') + (cambioFechaPago2OC && fechaPago2GuardarOC ? ' (fecha del 2do. pago: ' + fechaCortaTelegram(fechaPago2GuardarOC) + ')' : '') + (cambioUsoCFDIOC ? ' (uso de CFDI: ' + (nuevoUsoCFDIOC || 'sin uso de CFDI') + ')' : '') + (cambioNotasOC ? (nuevasNotasOC ? ' — notas guardadas' : ' — notas eliminadas') : '') + (inventarioAjustado ? ' e inventario ajustado automáticamente.' : '.') + lineaRegresoDirector + lineaAvisoPagoEdicion);
+            ((proyectoCambioOC || aSinProyectoOC) && updates.codigo ? ' (nuevo folio: ' + updates.codigo + ')' : '') + (cambioFechaPagoOC ? ' (nueva fecha de pago: ' + fechaSoloDia(nuevaFechaPagoOC).toLocaleDateString('es-MX') + ')' : '') +
+            (cambioFechaEntregaOC ? ' (nueva fecha de entrega: ' + fechaSoloDia(nuevaFechaEntregaOC).toLocaleDateString('es-MX') + ')' : '') + (cambioFechaPago2OC && fechaPago2GuardarOC ? ' (fecha del 2do. pago: ' + fechaCortaTelegram(fechaPago2GuardarOC) + ')' : '') + (cambioUsoCFDIOC ? ' (uso de CFDI: ' + (nuevoUsoCFDIOC || 'sin uso de CFDI') + ')' : '') + (cambioNotasOC ? (nuevasNotasOC ? ' — notas guardadas' : ' — notas eliminadas') : '') + (inventarioAjustado ? ' e inventario ajustado automáticamente.' : '.') + lineaRegresoDirector + lineaAvisoPagoEdicion);
         } catch (e) {
           console.error('Error guardando edición de productos de la OC:', e);
           if (msg) msg.innerHTML = '<div class="alert">❌ No se pudo guardar: ' + escapeHTML(e.message) + '</div>';
